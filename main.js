@@ -8,7 +8,7 @@ import { solveLLT, enforceConstraints, parseSeligDat, computePolarSweep } from '
 import { createViewer } from './viewer3D.js';
 import { rebuildWing3D } from './wingBuilder.js';
 import { rebuildMount3D } from './mountBuilder.js';
-import { computeUAVFlight, rebuildUAV3D } from './uavBuilder.js';
+import { getEffectiveUavAlpha, computeUAVFlight, rebuildUAV3D } from './uavBuilder.js';
 import { drawCharts2D } from './charts2D.js';
 import { buildReportText, downloadHTMLReport } from './paramExporter.js';
 
@@ -124,8 +124,13 @@ function renderBaselineDelta(curM) {
 
 function updateAll() {
   const { p, m: mount } = readState();
-  const res = solveLLT(p, customAirfoilData);
-  lastState = { p, mount, m: res };
+  const isUAV = activeWorkspace === 'uav';
+  const uav = readUAVState();
+
+  // Dalam Tab 3, Elevator secara fizikal mengubah sudut Pitch & α efektif sayap!
+  const pEval = isUAV ? { ...p, alphaDeg: getEffectiveUavAlpha(p, uav) } : p;
+  const res = solveLLT(pEval, customAirfoilData);
+  lastState = { p: pEval, mount, m: res };
 
   syncLabels(p, mount, res);
   renderDiagnostics(res.diagnostics);
@@ -150,9 +155,7 @@ function updateAll() {
   $('outEAR').textContent = `${res.oswaldE.toFixed(3)} / ${res.AR.toFixed(2)}`;
   $('outRe').textContent = Math.round(res.reMAC).toLocaleString();
 
-  const isUAV = activeWorkspace === 'uav';
-  const uav = readUAVState();
-  const flight = computeUAVFlight(p, res, uav);
+  const flight = computeUAVFlight(pEval, res, uav);
 
   // Sync label & metrik Tab 3 (Pesawat UAV)
   $('valUavMass').textContent = `${uav.massG} g (${flight.weightN.toFixed(2)} N)`;
@@ -160,8 +163,8 @@ function updateAll() {
   $('valAileron').textContent = `${uav.aileronDeg > 0 ? '+' : ''}${uav.aileronDeg}°`;
   $('valElevator').textContent = `${uav.elevatorDeg > 0 ? '+' : ''}${uav.elevatorDeg}°`;
   $('valRudder').textContent = `${uav.rudderDeg > 0 ? '+' : ''}${uav.rudderDeg}°`;
-  $('uavSyncV').textContent = `${p.airSpeed.toFixed(1)} m/s`;
-  $('uavSyncA').textContent = `${p.alphaDeg.toFixed(1)}°`;
+  $('uavSyncV').textContent = `${pEval.airSpeed.toFixed(1)} m/s`;
+  $('uavSyncA').textContent = `${flight.alphaEffUav.toFixed(1)}°`;
   $('uavOutVstall').textContent = `${flight.vStall.toFixed(1)} m/s`;
   const mSign = flight.stallMarginPct >= 0 ? '+' : '';
   $('uavOutMargin').textContent = `${mSign}${flight.stallMarginPct.toFixed(0)}%`;
@@ -194,17 +197,19 @@ function updateAll() {
     uDiag.textContent = '✓ Kawalan Aileron, Elevator & Rudder responsif dalam julat aliran lancar.';
   }
 
-  rebuildWing3D(p, res, customAirfoilData, viewer, {
+  rebuildWing3D(pEval, res, customAirfoilData, viewer, {
     showHeatmap: $('chkHeatmap').checked,
     showFlow: $('chkFlow').checked,
     showRibs: $('chkRibs').checked,
     showVectors: !isUAV && $('chkVectors').checked
   });
 
-  // Segerakkan putaran Roll/Yaw sayap apabila dalam mod Tab 3 (Pesawat UAV)
+  // Segerakkan putaran YZX (Yaw, Pitch, Roll) sayap dengan fiuslaj UAV secara tepat
+  viewer.wingGroup.rotation.order = 'YZX';
+  viewer.ribsGroup.rotation.order = 'YZX';
   if (isUAV) {
-    const rollRad = (uav.aileronDeg * 0.55 * Math.PI) / 180;
-    const yawRad = (-uav.rudderDeg * 0.45 * Math.PI) / 180;
+    const rollRad = (-uav.aileronDeg * 0.65 * Math.PI) / 180;
+    const yawRad = (-uav.rudderDeg * 0.50 * Math.PI) / 180;
     viewer.wingGroup.rotation.x = rollRad;
     viewer.wingGroup.rotation.y = yawRad;
     viewer.ribsGroup.rotation.x = rollRad;
@@ -216,13 +221,13 @@ function updateAll() {
     viewer.ribsGroup.rotation.y = 0;
   }
 
-  rebuildMount3D(p, mount, viewer, {
+  rebuildMount3D(pEval, mount, viewer, {
     visible: !isUAV && (mount.enableMount || activeWorkspace === 'mount')
   });
 
-  rebuildUAV3D(p, res, uav, flight, viewer, isUAV);
+  rebuildUAV3D(pEval, res, uav, flight, viewer, isUAV);
 
-  drawCharts2D(p, res, customAirfoilData, $('canvasAirfoil'), $('canvasPolar'), $('canvasSpan'), $('stationBadge'), baselineA);
+  drawCharts2D(pEval, res, customAirfoilData, $('canvasAirfoil'), $('canvasPolar'), $('canvasSpan'), $('stationBadge'), baselineA);
 }
 
 // Kunci / Padam Rujukan A (Perbandingan A vs B)
@@ -490,11 +495,26 @@ function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
   const vortices = viewer.flowGroup.userData.vortices;
-  if (vortices && vortices.length > 0 && lastState) {
-    const speedFactor = (lastState.p.airSpeed / 22.0) * 3.2;
-    vortices.forEach((v) => {
-      v.rotation.x += v.userData.spinDir * (1.2 + v.userData.vortexStrength) * speedFactor * dt;
-    });
+  if (lastState) {
+    const vAir = lastState.p.airSpeed;
+    if (vortices && vortices.length > 0) {
+      const speedFactor = (vAir / 22.0) * 3.2;
+      vortices.forEach((v) => {
+        v.rotation.x += v.userData.spinDir * (1.2 + v.userData.vortexStrength) * speedFactor * dt;
+      });
+    }
+    // Animasi putaran propeller hidung & garisan angin dinamik (Tab 3 UAV)
+    if (viewer.uavGroup.userData.propPivot) {
+      viewer.uavGroup.userData.propPivot.rotation.x += (12 + vAir * 0.8) * dt;
+    }
+    const streaks = viewer.uavGroup.userData.windStreaks;
+    if (streaks && streaks.length > 0) {
+      const moveX = vAir * 11 * dt;
+      streaks.forEach((line) => {
+        line.position.x += moveX;
+        if (line.position.x > 260) line.position.x = -220;
+      });
+    }
   }
   viewer.controls.update();
   viewer.renderer.render(viewer.scene, viewer.camera);

@@ -1,8 +1,16 @@
-// Modul 3: Integrasi Pesawat Fixed-Wing UAV (Skala RC 150g–500g)
-// Auto-Sync dengan Sayap Tab 1 + Fiuslaj, Ekor, Permukaan Kawalan (Aileron, Flaps, Elevator, Rudder)
-// & Enjin Imbangan 4 Daya (Lift, Weight, Thrust, Drag) + V_stall
+// Modul 3: Integrasi Pesawat Fixed-Wing UAV (Skala RC 150g–500g) — V4 Realistik
+// - Fiuslaj aerodinamik licin (LatheGeometry) + Kanopi + Propeller Hidung Berputar
+// - Penstabil Ekor Mendatar & Menegak berprofil NACA 0009 tirus & bersapu
+// - Permukaan Kawalan Baji Tirus (Flaps, Aileron, Elevator, Rudder) sepadan dengan sweep/taper/dihedral
+// - Pautan Fizik: Elevator -> Pitch Hidung -> Sudut Serangan Efektif (α_eff)
+// - Penanda CG + 3 Paksi Putaran (Roll, Pitch, Yaw) + Vektor Daya Kawalan + Aliran Angin Dinamik
 import * as THREE from 'three';
-import { getLocalChordMm, getLocalSweepMm, getLocalDihedralMm } from './wingMath.js';
+import {
+  getLocalChordMm,
+  getLocalSweepMm,
+  getLocalDihedralMm,
+  getLocalTwistDeg
+} from './wingMath.js';
 
 const G_ACCEL = 9.80665;
 
@@ -18,7 +26,14 @@ function disposeGroup(group) {
   }
 }
 
-// Kira prestasi penerbangan UAV berdasarkan keputusan LLT Tab 1 + Flaps + Berat UAV
+// Kira sudut serangan efektif pesawat apabila Elevator ditarik/ditolak
+export function getEffectiveUavAlpha(p, uav) {
+  // Tarik Elevator (+) -> hidung mendongak naik -> α meningkat
+  const elevPitchDeg = (uav.elevatorDeg || 0) * 0.45;
+  return Math.max(-8, Math.min(20, p.alphaDeg + elevPitchDeg));
+}
+
+// Kira prestasi penerbangan UAV berdasarkan keputusan LLT (pada α efektif) + Flaps + Berat UAV
 export function computeUAVFlight(p, m, uav) {
   const massKg = Math.max(0.10, Math.min(1.0, (uav.massG || 220) / 1000));
   const weightN = massKg * G_ACCEL;
@@ -40,17 +55,14 @@ export function computeUAVFlight(p, m, uav) {
   const dragTotalN = m.qInf * m.areaM2 * cdTotal;
   const powerReqW = dragTotalN * p.airSpeed;
 
-  // Anggaran CL_max efektif sayap 3D (~0.88 * clMax2D + deltaCLmax)
   const clMaxBase = m.stations && m.stations.length > 0 ? m.stations[0].clMaxLocal : 1.35;
   const clMaxEff = Math.max(0.8, 0.88 * clMaxBase + deltaCLmax);
 
-  // Kelajuan Stall: V_stall = sqrt(2 * W / (rho * S * CL_max))
   const vStall = Math.sqrt((2 * weightN) / Math.max(1e-5, m.rho * m.areaM2 * clMaxEff));
   const stallMarginPct = ((p.airSpeed - vStall) / Math.max(0.1, vStall)) * 100;
 
-  // Status Penerbangan & Keselamatan Kawalan
   const isStalled = m.stalledCount >= 4 || p.airSpeed < vStall * 0.98;
-  let flightState = 'CRUISE';
+  let flightState = 'MENDATAR (CRUISE)';
   let stateColor = 'emerald';
   if (isStalled) {
     flightState = 'STALL';
@@ -61,12 +73,8 @@ export function computeUAVFlight(p, m, uav) {
   } else if (liftTotalN < weightN * 0.94) {
     flightState = 'MENURUN (GLIDE)';
     stateColor = 'amber';
-  } else {
-    flightState = 'MENDATAR (CRUISE)';
-    stateColor = 'emerald';
   }
 
-  // Semakan kuasa kawalan Aileron (pautan langsung ke Tip Stall)
   const aileronDegraded = m.tipStallRisk || m.stalledCount >= 5;
 
   return {
@@ -84,142 +92,442 @@ export function computeUAVFlight(p, m, uav) {
     isStalled,
     flightState,
     stateColor,
-    aileronDegraded
+    aileronDegraded,
+    alphaEffUav: getEffectiveUavAlpha(p, uav)
   };
 }
 
-// Bina Model 3D Pesawat UAV (Fiuslaj + Ekor + Permukaan Kawalan Boleh Gerak + 4 Daya)
+// Profil aerofoil simetri NACA 0009 untuk penstabil ekor mendatar & menegak
+function naca0009Points(chord, nPts = 16) {
+  const t = 0.09;
+  const upper = [], lower = [];
+  for (let i = 0; i <= nPts; i++) {
+    const beta = (i / nPts) * Math.PI;
+    const xn = 0.5 * (1 - Math.cos(beta));
+    const yt = 5 * t * chord * (
+      0.2969 * Math.sqrt(xn) - 0.1260 * xn - 0.3516 * xn * xn +
+      0.2843 * Math.pow(xn, 3) - 0.1015 * Math.pow(xn, 4)
+    );
+    upper.push({ x: xn * chord, y: yt });
+    lower.push({ x: xn * chord, y: -yt });
+  }
+  const loop = [];
+  for (let i = nPts; i >= 0; i--) loop.push(upper[i]);
+  for (let i = 1; i <= nPts; i++) loop.push(lower[i]);
+  return loop;
+}
+
+// Bina permukaan ekor berprofil NACA 0009 yang tirus & bersapu
+function buildLoftedTailGeo(rootChord, tipChord, spanLen, sweepBack, vertical = false, side = 1) {
+  const prof0 = naca0009Points(1.0, 14);
+  const nProf = prof0.length;
+  const positions = [];
+  const indices = [];
+
+  for (let s = 0; s <= 1; s++) {
+    const c = s === 0 ? rootChord : tipChord;
+    const sw = s === 0 ? 0 : sweepBack;
+    const dist = s === 0 ? 0 : spanLen * side;
+    for (let k = 0; k < nProf; k++) {
+      const lx = prof0[k].x * c + sw;
+      const ly = prof0[k].y * c;
+      if (vertical) {
+        positions.push(lx, dist, ly);
+      } else {
+        positions.push(lx, ly, dist);
+      }
+    }
+  }
+
+  for (let k = 0; k < nProf; k++) {
+    const kNext = (k + 1) % nProf;
+    const a = k, b = kNext, c = nProf + kNext, d = nProf + k;
+    indices.push(a, d, c, a, c, b);
+  }
+  // Tip cap
+  const tipStart = nProf;
+  let cx = 0, cy = 0, cz = 0;
+  for (let k = 0; k < nProf; k++) {
+    cx += positions[(tipStart + k) * 3];
+    cy += positions[(tipStart + k) * 3 + 1];
+    cz += positions[(tipStart + k) * 3 + 2];
+  }
+  const cIdx = positions.length / 3;
+  positions.push(cx / nProf, cy / nProf, cz / nProf);
+  for (let k = 0; k < nProf; k++) {
+    const kNext = (k + 1) % nProf;
+    indices.push(cIdx, tipStart + kNext, tipStart + k);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Bina permukaan kawalan berbentuk baji tirus (Tapered Wedge) dalam koordinat tempatan engsel
+// Engsel berada pada x = 0, melintang sepanjang paksi Z dari -len/2 ke +len/2
+function buildTaperedWedgeGeo(chordIn, chordOut, thickIn, thickOut, len, sweepDeltaX = 0, vertical = false) {
+  const z0 = -len / 2;
+  const z1 = len / 2;
+  const te = 0.55;
+
+  // 6 bucu keratan: 3 di z0 (atas-engsel, bawah-engsel, ekor), 3 di z1
+  const v = [
+    [0, thickIn / 2, z0],
+    [0, -thickIn / 2, z0],
+    [chordIn, te / 2, z0],
+    [chordIn, -te / 2, z0],
+    [sweepDeltaX, thickOut / 2, z1],
+    [sweepDeltaX, -thickOut / 2, z1],
+    [sweepDeltaX + chordOut, te / 2, z1],
+    [sweepDeltaX + chordOut, -te / 2, z1]
+  ];
+
+  const pos = [];
+  v.forEach(([x, y, z]) => {
+    if (vertical) pos.push(x, z, y);
+    else pos.push(x, y, z);
+  });
+
+  const idx = [
+    // Atas
+    0, 2, 6, 0, 6, 4,
+    // Bawah
+    1, 5, 7, 1, 7, 3,
+    // Depan (engsel)
+    0, 4, 5, 0, 5, 1,
+    // Belakang (TE)
+    2, 3, 7, 2, 7, 6,
+    // Tutup sisi z0
+    0, 1, 3, 0, 3, 2,
+    // Tutup sisi z1
+    4, 6, 7, 4, 7, 5
+  ];
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Bina Fiuslaj UAV aerodinamik licin (profil lengkung seperti Cessna/Skywalker)
+function buildAerodynamicFuselage(noseX, tailX, maxR) {
+  const len = tailX - noseX;
+  const pts = [];
+  // Profil jejari sepanjang paksi Y (LatheGeometry), kemudian diputar ke paksi X
+  const profile = [
+    [0.00, 0.00],
+    [0.04, 0.42],
+    [0.10, 0.72],
+    [0.18, 0.92],
+    [0.28, 1.00],
+    [0.42, 0.96],
+    [0.56, 0.78],
+    [0.72, 0.52],
+    [0.88, 0.34],
+    [1.00, 0.24],
+    [1.02, 0.00]
+  ];
+  profile.forEach(([frac, rFrac]) => {
+    pts.push(new THREE.Vector2(rFrac * maxR, frac * len));
+  });
+  const geo = new THREE.LatheGeometry(pts, 28);
+  // Putar supaya +Y (0..len) menjadi +X (noseX..tailX)
+  geo.rotateZ(-Math.PI / 2);
+  // Leperkan sedikit bahagian sisi supaya lebih bergaya pesawat
+  geo.scale(1.0, 1.06, 0.88);
+  geo.translate(noseX, -maxR * 0.28, 0);
+  return geo;
+}
+
+// Bina Penanda Pusat Graviti (CG) & 3 Paksi Putaran (Roll, Pitch, Yaw)
+function buildCGAndAxes(p, uav, airframe) {
+  const halfSpan = p.spanMm / 2;
+  const axisLenX = Math.max(130, p.spanMm * 0.58);
+  const axisLenZ = halfSpan * 1.18;
+  const axisLenY = Math.max(70, p.spanMm * 0.34);
+
+  // Sfera CG di pusat (0, 0, 0) dengan jalur hitam/kuning
+  const cgGroup = new THREE.Group();
+  const cgSphere = new THREE.Mesh(
+    new THREE.SphereGeometry(4.2, 16, 12),
+    new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.3, metalness: 0.2 })
+  );
+  const cgRing = new THREE.Mesh(
+    new THREE.TorusGeometry(5.5, 0.9, 10, 24),
+    new THREE.MeshBasicMaterial({ color: '#0f172a' })
+  );
+  cgGroup.add(cgSphere, cgRing);
+  airframe.add(cgGroup);
+
+  const ailActive = Math.abs(uav.aileronDeg || 0) > 0.5;
+  const elevActive = Math.abs(uav.elevatorDeg || 0) > 0.5;
+  const rudActive = Math.abs(uav.rudderDeg || 0) > 0.5;
+
+  const makeAxis = (p1, p2, color, active) => {
+    const geo = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+    const mat = new THREE.LineBasicMaterial({
+      color,
+      transparent: true,
+      opacity: active ? 0.95 : 0.28
+    });
+    return new THREE.Line(geo, mat);
+  };
+
+  // Paksi Roll (X - Oren)
+  airframe.add(makeAxis(new THREE.Vector3(-axisLenX, 0, 0), new THREE.Vector3(axisLenX, 0, 0), '#f59e0b', ailActive));
+  // Paksi Pitch (Z - Merah Jambu)
+  airframe.add(makeAxis(new THREE.Vector3(0, 0, -axisLenZ), new THREE.Vector3(0, 0, axisLenZ), '#ec4899', elevActive));
+  // Paksi Yaw (Y - Ungu)
+  airframe.add(makeAxis(new THREE.Vector3(0, -axisLenY * 0.65, 0), new THREE.Vector3(0, axisLenY, 0), '#8b5cf6', rudActive));
+}
+
+// Bina Garisan Aliran Angin Dinamik (Animasi bergerak ke belakang mengikut V_inf)
+function buildWindStreaks(p, uavGroup) {
+  const windGroup = new THREE.Group();
+  const span = p.spanMm;
+  const streakLen = Math.max(38, p.rootChordMm * 0.65);
+  const mat = new THREE.LineBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.35 });
+
+  const seeds = [
+    [-160, 28, -span * 0.45], [-40, -18, -span * 0.25], [80, 36, 0],
+    [-120, -24, span * 0.28], [20, 22, span * 0.48], [-190, 8, -span * 0.12],
+    [110, -14, span * 0.15], [-80, 44, -span * 0.35], [40, -32, span * 0.38],
+    [-150, -8, span * 0.52]
+  ];
+
+  const lines = [];
+  seeds.forEach(([x, y, z]) => {
+    const geo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(streakLen, 0, 0)
+    ]);
+    const line = new THREE.Line(geo, mat);
+    line.position.set(x, y, z);
+    windGroup.add(line);
+    lines.push(line);
+  });
+
+  uavGroup.add(windGroup);
+  uavGroup.userData.windStreaks = lines;
+}
+
+// Bina Model 3D Pesawat UAV Penuh
 export function rebuildUAV3D(p, m, uav, flight, viewer, visible) {
   const { uavGroup } = viewer;
   disposeGroup(uavGroup);
+  uavGroup.userData.propPivot = null;
+  uavGroup.userData.windStreaks = [];
 
   if (!visible) return;
 
-  // Kumpulan badan pesawat (berputar mengikut Pitch/Roll/Yaw)
   const airframe = new THREE.Group();
-  const alphaRad = (p.alphaDeg * Math.PI) / 180;
-  // Putaran visual lembut untuk Pitch (alpha + elevator), Roll (aileron), Yaw (rudder)
-  const rollRad = ((uav.aileronDeg || 0) * 0.55 * Math.PI) / 180;
-  const yawRad = (-(uav.rudderDeg || 0) * 0.45 * Math.PI) / 180;
-  airframe.rotation.set(rollRad, yawRad, -alphaRad);
+  airframe.rotation.order = 'YZX';
+
+  // Pautan Fizik Sebenar:
+  // Pitch (Z) menggunakan α efektif (p.alphaDeg + kesan Elevator)
+  // Roll (X): aileronDeg > 0 -> Roll Kanan (sayap kanan -Z turun) -> rotation.x negatif
+  // Yaw (Y): rudderDeg > 0 -> Yaw Kanan (hidung -X ke kanan -Z) -> rotation.y negatif
+  const alphaEffRad = (flight.alphaEffUav * Math.PI) / 180;
+  const rollRad = (-(uav.aileronDeg || 0) * 0.65 * Math.PI) / 180;
+  const yawRad = (-(uav.rudderDeg || 0) * 0.50 * Math.PI) / 180;
+  airframe.rotation.set(rollRad, yawRad, -alphaEffRad);
   uavGroup.add(airframe);
 
   // Skala automatik fiuslaj & ekor mengikut saiz sayap Tab 1
-  const fuseLen = Math.max(180, p.spanMm * 0.78);
-  const fuseR = Math.max(9, p.rootChordMm * 0.14);
-  const noseX = -p.rootChordMm * 0.95;
+  const fuseLen = Math.max(200, p.spanMm * 0.84);
+  const fuseR = Math.max(10, p.rootChordMm * 0.155);
+  const noseX = -p.rootChordMm * 1.05;
   const tailX = noseX + fuseLen;
 
-  const fuseMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.4, metalness: 0.15 });
-  const tailMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.45, metalness: 0.1 });
-  const ctrlAilMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.35 }); // Oren: Aileron
-  const ctrlFlapMat = new THREE.MeshStandardMaterial({ color: '#10b981', roughness: 0.35 }); // Hijau: Flaps
-  const ctrlElevMat = new THREE.MeshStandardMaterial({ color: '#ec4899', roughness: 0.35 }); // Merah jambu: Elevator
-  const ctrlRudMat = new THREE.MeshStandardMaterial({ color: '#8b5cf6', roughness: 0.35 });  // Ungu: Rudder
+  const fuseMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.32, metalness: 0.12 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: '#1e3a8a', roughness: 0.35, metalness: 0.2 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.4, metalness: 0.1 });
+  const hingeMat = new THREE.LineBasicMaterial({ color: '#0f172a', transparent: true, opacity: 0.65 });
 
-  // 1. Fiuslaj (Hidung tirus + Badan utama + Ekor tirus)
-  const noseGeo = new THREE.ConeGeometry(fuseR, fuseR * 2.4, 24);
-  noseGeo.rotateZ(Math.PI / 2);
-  noseGeo.translate(noseX - fuseR * 1.2, -fuseR * 0.25, 0);
-  airframe.add(new THREE.Mesh(noseGeo, fuseMat));
+  const ctrlAilMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.32 }); // Oren: Aileron
+  const ctrlFlapMat = new THREE.MeshStandardMaterial({ color: '#10b981', roughness: 0.32 }); // Hijau: Flaps
+  const ctrlElevMat = new THREE.MeshStandardMaterial({ color: '#ec4899', roughness: 0.32 }); // Merah Jambu: Elevator
+  const ctrlRudMat = new THREE.MeshStandardMaterial({ color: '#8b5cf6', roughness: 0.32 });  // Ungu: Rudder
 
-  const bodyLen = fuseLen * 0.45;
-  const bodyGeo = new THREE.CylinderGeometry(fuseR, fuseR * 0.95, bodyLen, 24);
-  bodyGeo.rotateZ(-Math.PI / 2);
-  bodyGeo.translate(noseX + bodyLen / 2, -fuseR * 0.25, 0);
-  airframe.add(new THREE.Mesh(bodyGeo, fuseMat));
+  // 1. Fiuslaj Aerodinamik Licin + Kanopi Kokpit + Spinner & Propeller Hidung
+  const fuseGeo = buildAerodynamicFuselage(noseX, tailX, fuseR);
+  airframe.add(new THREE.Mesh(fuseGeo, fuseMat));
 
-  const boomLen = fuseLen * 0.55;
-  const boomGeo = new THREE.CylinderGeometry(fuseR * 0.95, fuseR * 0.32, boomLen, 20);
-  boomGeo.rotateZ(-Math.PI / 2);
-  boomGeo.translate(noseX + bodyLen + boomLen / 2, -fuseR * 0.22, 0);
-  airframe.add(new THREE.Mesh(boomGeo, fuseMat));
+  // Kanopi kokpit licin terbenam
+  const canopyGeo = new THREE.SphereGeometry(fuseR * 0.78, 20, 14);
+  canopyGeo.scale(2.3, 0.72, 0.78);
+  canopyGeo.translate(noseX + fuseLen * 0.24, fuseR * 0.32, 0);
+  airframe.add(new THREE.Mesh(canopyGeo, new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.12, metalness: 0.6 })));
 
-  // Kanopi kokpit UAV (visual arah hadapan)
-  const canopyGeo = new THREE.SphereGeometry(fuseR * 0.72, 16, 12);
-  canopyGeo.scale(1.9, 0.75, 0.85);
-  canopyGeo.translate(noseX + fuseR * 1.4, fuseR * 0.32, 0);
-  airframe.add(new THREE.Mesh(canopyGeo, new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.2, metalness: 0.4 })));
+  // Spinner & Propeller 2-Bilah di hidung (berputar dalam gelung animate)
+  const propPivot = new THREE.Group();
+  propPivot.position.set(noseX - 2, -fuseR * 0.28, 0);
+  const spinnerGeo = new THREE.ConeGeometry(fuseR * 0.46, fuseR * 0.95, 20);
+  spinnerGeo.rotateZ(Math.PI / 2);
+  spinnerGeo.translate(-fuseR * 0.45, 0, 0);
+  propPivot.add(new THREE.Mesh(spinnerGeo, accentMat));
 
-  // 2. Penstabil Mendatar (Horizontal Stabilizer) + Elevator Boleh Gerak
-  const hTailSpan = p.spanMm * 0.36;
-  const hTailChord = p.rootChordMm * 0.42;
-  const hTailGeo = new THREE.BoxGeometry(hTailChord * 0.68, 2.6, hTailSpan);
-  hTailGeo.translate(tailX - hTailChord * 0.34, 0, 0);
-  airframe.add(new THREE.Mesh(hTailGeo, tailMat));
+  const propLen = Math.max(46, p.rootChordMm * 0.68);
+  const bladeGeo = new THREE.BoxGeometry(1.4, propLen, 5.5);
+  const propMesh = new THREE.Mesh(bladeGeo, new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.3 }));
+  propMesh.position.x = -2;
+  propPivot.add(propMesh);
+  airframe.add(propPivot);
+  uavGroup.userData.propPivot = propPivot;
 
-  const elevPivot = new THREE.Group();
-  elevPivot.position.set(tailX, 0, 0);
-  // Elevator positif (tarik kayu kawalan) -> ekor naik ke atas -> hidung dongak (Pitch Up)
-  elevPivot.rotation.z = ((uav.elevatorDeg || 0) * Math.PI) / 180;
-  const elevGeo = new THREE.BoxGeometry(hTailChord * 0.36, 2.2, hTailSpan * 0.94);
-  elevGeo.translate(hTailChord * 0.18, 0, 0);
-  elevPivot.add(new THREE.Mesh(elevGeo, ctrlElevMat));
-  airframe.add(elevPivot);
+  // 2. Penstabil Mendatar (Horizontal Tail — NACA 0009 Tirus & Bersapu) + Elevator Baji Tirus
+  const hHalfSpan = p.spanMm * 0.19;
+  const hRootC = p.rootChordMm * 0.42;
+  const hTipC = hRootC * 0.62;
+  const hSweep = hRootC * 0.28;
+  const hTailStart = tailX - hRootC * 0.95;
 
-  // 3. Penstabil Menegak (Vertical Stabilizer) + Rudder Boleh Gerak
-  const vTailH = p.spanMm * 0.16;
-  const vTailChord = p.rootChordMm * 0.44;
-  const vTailGeo = new THREE.BoxGeometry(vTailChord * 0.65, vTailH, 2.6);
-  vTailGeo.translate(tailX - vTailChord * 0.32, vTailH / 2, 0);
-  airframe.add(new THREE.Mesh(vTailGeo, tailMat));
+  [-1, 1].forEach((side) => {
+    // Bahagian tetap penstabil (0%..70% kord)
+    const stabGeo = buildLoftedTailGeo(hRootC * 0.70, hTipC * 0.70, hHalfSpan, hSweep, false, side);
+    stabGeo.translate(hTailStart, 0, 0);
+    airframe.add(new THREE.Mesh(stabGeo, tailMat));
+
+    // Elevator tirus di pinggir belakang (70%..100% kord)
+    const elevHingeX = hTailStart + hRootC * 0.70 + hSweep * 0.5;
+    const elevPivot = new THREE.Group();
+    elevPivot.position.set(elevHingeX, 0, side * hHalfSpan * 0.5);
+    // Elevator (+) -> TE naik (+Y) -> daya menolak ekor ke bawah -> Hidung naik
+    elevPivot.rotation.z = ((uav.elevatorDeg || 0) * Math.PI) / 180;
+
+    const cIn = side > 0 ? hRootC * 0.32 : hTipC * 0.32;
+    const cOut = side > 0 ? hTipC * 0.32 : hRootC * 0.32;
+    const swDelta = side > 0 ? hSweep * 0.35 : -hSweep * 0.35;
+    const elevGeo = buildTaperedWedgeGeo(cIn, cOut, hRootC * 0.055, hTipC * 0.055, hHalfSpan * 0.92, swDelta, false);
+    elevPivot.add(new THREE.Mesh(elevGeo, ctrlElevMat));
+    airframe.add(elevPivot);
+  });
+
+  // 3. Penstabil Menegak (Vertical Fin — NACA 0009 Tirus & Bersapu) + Rudder Baji Tirus
+  const vHeight = p.spanMm * 0.17;
+  const vRootC = p.rootChordMm * 0.46;
+  const vTipC = vRootC * 0.55;
+  const vSweep = vRootC * 0.42;
+  const vTailStart = tailX - vRootC * 0.98;
+
+  const finGeo = buildLoftedTailGeo(vRootC * 0.68, vTipC * 0.68, vHeight, vSweep, true, 1);
+  finGeo.translate(vTailStart, 0, 0);
+  airframe.add(new THREE.Mesh(finGeo, tailMat));
 
   const rudPivot = new THREE.Group();
-  rudPivot.position.set(tailX, vTailH / 2, 0);
+  rudPivot.position.set(vTailStart + vRootC * 0.68 + vSweep * 0.5, vHeight * 0.5, 0);
+  // Rudder (+) -> TE gerak ke Kanan (-Z) -> daya menolak ekor ke Kiri (+Z) -> Hidung pusing Kanan
   rudPivot.rotation.y = ((uav.rudderDeg || 0) * Math.PI) / 180;
-  const rudGeo = new THREE.BoxGeometry(vTailChord * 0.38, vTailH * 0.92, 2.2);
-  rudGeo.translate(vTailChord * 0.19, 0, 0);
+  const rudGeo = buildTaperedWedgeGeo(vRootC * 0.34, vTipC * 0.34, vRootC * 0.055, vTipC * 0.055, vHeight * 0.92, vSweep * 0.32, true);
   rudPivot.add(new THREE.Mesh(rudGeo, ctrlRudMat));
   airframe.add(rudPivot);
 
-  // 4. Aileron (Hujung Sayap: u = 0.62..0.94) & Flaps (Pangkal Sayap: u = 0.14..0.52)
+  // 4. Flaps & Aileron Baji Tirus (Menyatu dengan Sweep, Taper & Dihedral Sayap Utama)
   const halfSpan = p.spanMm / 2;
+  const addWingControlSurface = (uIn, uOut, side, deflRad, mat) => {
+    const cIn = getLocalChordMm(uIn, p);
+    const cOut = getLocalChordMm(uOut, p);
+    const swIn = getLocalSweepMm(uIn, p);
+    const swOut = getLocalSweepMm(uOut, p);
+    const dihIn = getLocalDihedralMm(uIn, p);
+    const dihOut = getLocalDihedralMm(uOut, p);
+    const twIn = (getLocalTwistDeg(uIn, p) * Math.PI) / 180;
+    const twOut = (getLocalTwistDeg(uOut, p) * Math.PI) / 180;
+
+    // Kedudukan engsel pada 72% kord (x = +0.47*c dari 25% AC)
+    const hxIn = swIn + 0.47 * cIn;
+    const hxOut = swOut + 0.47 * cOut;
+    const hyIn = dihIn - 0.47 * cIn * Math.sin(twIn);
+    const hyOut = dihOut - 0.47 * cOut * Math.sin(twOut);
+    const hzIn = side * uIn * halfSpan;
+    const hzOut = side * uOut * halfSpan;
+
+    const pMid = new THREE.Vector3((hxIn + hxOut) / 2, (hyIn + hyOut) / 2, (hzIn + hzOut) / 2);
+    const len = Math.hypot(hzOut - hzIn, hyOut - hyIn);
+    const dihAngle = Math.atan2(hyOut - hyIn, Math.abs(hzOut - hzIn));
+
+    const pivot = new THREE.Group();
+    pivot.position.copy(pMid);
+    pivot.rotation.order = 'XYZ';
+    // Selaraskan sudut dihedral sayap, kemudian putar engsel (Z)
+    pivot.rotation.x = side * dihAngle;
+    pivot.rotation.z = deflRad;
+
+    const c0 = side > 0 ? cIn * 0.30 : cOut * 0.30;
+    const c1 = side > 0 ? cOut * 0.30 : cIn * 0.30;
+    const t0 = side > 0 ? cIn * 0.065 : cOut * 0.065;
+    const t1 = side > 0 ? cOut * 0.065 : cIn * 0.065;
+    const swDelta = side > 0 ? (hxOut - hxIn) : (hxIn - hxOut);
+
+    const wedgeGeo = buildTaperedWedgeGeo(c0, c1, t0, t1, len, swDelta, false);
+    pivot.add(new THREE.Mesh(wedgeGeo, mat));
+
+    // Garisan engsel gelap supaya potongan kelihatan kemas
+    const hLineGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, t0 * 0.55, -len / 2),
+      new THREE.Vector3(swDelta, t1 * 0.55, len / 2)
+    ]);
+    pivot.add(new THREE.Line(hLineGeo, hingeMat));
+    airframe.add(pivot);
+  };
+
   [-1, 1].forEach((side) => {
-    // Aileron (gerak berlawanan kiri & kanan untuk Roll)
-    const uAil = 0.78;
-    const cAil = getLocalChordMm(uAil, p);
-    const swAil = getLocalSweepMm(uAil, p);
-    const dihAil = getLocalDihedralMm(uAil, p);
-    const ailLen = halfSpan * 0.30;
+    // Flaps (14%..50% span) — sentiasa menunduk ke bawah (-Y) serentak
+    const flapRad = (-(uav.flapsDeg || 0) * Math.PI) / 180;
+    addWingControlSurface(0.14, 0.50, side, flapRad, ctrlFlapMat);
 
-    const ailPivot = new THREE.Group();
-    ailPivot.position.set(swAil + cAil * 0.72, dihAil, side * uAil * halfSpan);
-    // Kiri (+Z) dan Kanan (-Z) berlawanan arah
-    ailPivot.rotation.z = (side * (uav.aileronDeg || 0) * Math.PI) / 180;
-    const ailGeo = new THREE.BoxGeometry(cAil * 0.24, 2.4, ailLen);
-    ailGeo.translate(cAil * 0.12, 0, 0);
-    ailPivot.add(new THREE.Mesh(ailGeo, ctrlAilMat));
-    airframe.add(ailPivot);
-
-    // Flaps (turun serentak ke bawah pada kedua-dua belah sayap)
-    const uFlap = 0.34;
-    const cFlap = getLocalChordMm(uFlap, p);
-    const swFlap = getLocalSweepMm(uFlap, p);
-    const dihFlap = getLocalDihedralMm(uFlap, p);
-    const flapLen = halfSpan * 0.34;
-
-    const flapPivot = new THREE.Group();
-    flapPivot.position.set(swFlap + cFlap * 0.72, dihFlap, side * uFlap * halfSpan);
-    // Flaps sentiasa menunduk ke bawah (-Y)
-    flapPivot.rotation.z = (-(uav.flapsDeg || 0) * Math.PI) / 180;
-    const flapGeo = new THREE.BoxGeometry(cFlap * 0.26, 2.6, flapLen);
-    flapGeo.translate(cFlap * 0.13, 0, 0);
-    flapPivot.add(new THREE.Mesh(flapGeo, ctrlFlapMat));
-    airframe.add(flapPivot);
+    // Aileron (56%..94% span) — berlawanan arah kiri (+Z) & kanan (-Z)
+    // aileronDeg > 0 (Roll Kanan): side=-1 (Kanan) TE naik (+), side=+1 (Kiri) TE turun (-)
+    const ailRad = (-side * (uav.aileronDeg || 0) * Math.PI) / 180;
+    addWingControlSurface(0.56, 0.94, side, ailRad, ctrlAilMat);
   });
 
-  // 5. Vektor 4 Daya Penerbangan (Lift, Weight, Thrust, Drag) dalam koordinat dunia
-  const scaleForce = 22; // mm per Newton
-  const liftLen = Math.max(18, Math.min(130, Math.abs(flight.liftTotalN) * scaleForce));
-  const weightLen = Math.max(18, Math.min(130, flight.weightN * scaleForce));
-  const dragLen = Math.max(16, Math.min(110, flight.dragTotalN * scaleForce * 2.5));
+  // 5. Penanda CG + 3 Paksi Putaran (Roll, Pitch, Yaw)
+  buildCGAndAxes(p, uav, airframe);
 
-  // Lift (+Y, Hijau)
-  uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(0, flight.liftTotalN >= 0 ? 1 : -1, 0), new THREE.Vector3(0, 6, 0), liftLen, 0x10b981, 12, 7));
-  // Weight (-Y, Kelabu Gelap)
-  uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -6, 0), weightLen, 0x334155, 12, 7));
-  // Drag (+X, Merah)
-  uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(p.rootChordMm * 0.5, 0, 0), dragLen, 0xef4444, 10, 6));
-  // Thrust Required (-X, Biru Cerah — ke hadapan)
-  uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(noseX - fuseR * 2.4, -fuseR * 0.25, 0), dragLen, 0x0284c7, 10, 6));
+  // 6. Vektor Daya Tempatan pada Permukaan Kawalan (Momen Putaran mengelilingi CG)
+  const elevDeg = uav.elevatorDeg || 0;
+  if (Math.abs(elevDeg) > 0.5) {
+    // Elevator (+) -> tolak ekor ke bawah (-Y) -> hidung dongak naik!
+    const fDir = new THREE.Vector3(0, elevDeg > 0 ? -1 : 1, 0);
+    const fLen = 14 + Math.abs(elevDeg) * 1.4;
+    airframe.add(new THREE.ArrowHelper(fDir, new THREE.Vector3(tailX, 0, 0), fLen, 0xec4899, 9, 5.5));
+  }
+
+  const ailDeg = uav.aileronDeg || 0;
+  if (Math.abs(ailDeg) > 0.5) {
+    const fLen = 14 + Math.abs(ailDeg) * 1.3;
+    const zPos = 0.78 * halfSpan;
+    const swA = getLocalSweepMm(0.78, p) + 0.3 * getLocalChordMm(0.78, p);
+    const dihA = getLocalDihedralMm(0.78, p);
+    // Kanan (-Z): tolak bawah bila ailDeg > 0; Kiri (+Z): tolak atas
+    airframe.add(new THREE.ArrowHelper(new THREE.Vector3(0, ailDeg > 0 ? -1 : 1, 0), new THREE.Vector3(swA, dihA, -zPos), fLen, 0xf59e0b, 9, 5.5));
+    airframe.add(new THREE.ArrowHelper(new THREE.Vector3(0, ailDeg > 0 ? 1 : -1, 0), new THREE.Vector3(swA, dihA, zPos), fLen, 0xf59e0b, 9, 5.5));
+  }
+
+  const rudDeg = uav.rudderDeg || 0;
+  if (Math.abs(rudDeg) > 0.5) {
+    // Rudder (+) -> tolak ekor ke Kiri (+Z) -> hidung pusing Kanan
+    const fDir = new THREE.Vector3(0, 0, rudDeg > 0 ? 1 : -1);
+    const fLen = 14 + Math.abs(rudDeg) * 1.3;
+    airframe.add(new THREE.ArrowHelper(fDir, new THREE.Vector3(tailX, vHeight * 0.5, 0), fLen, 0x8b5cf6, 9, 5.5));
+  }
+
+  // 7. Vektor 4 Daya Penerbangan Utama (Lift, Weight, Thrust, Drag) dalam koordinat dunia
+  const scaleForce = 22;
+  const liftLen = Math.max(18, Math.min(125, Math.abs(flight.liftTotalN) * scaleForce));
+  const weightLen = Math.max(18, Math.min(125, flight.weightN * scaleForce));
+  const dragLen = Math.max(16, Math.min(105, flight.dragTotalN * scaleForce * 2.4));
+
+  uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(0, flight.liftTotalN >= 0 ? 1 : -1, 0), new THREE.Vector3(0, 8, 0), liftLen, 0x10b981, 12, 7));
+  uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -8, 0), weightLen, 0x334155, 12, 7));
+  uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(p.rootChordMm * 0.55, 0, 0), dragLen, 0xef4444, 10, 6));
+  uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(noseX - fuseR * 1.3, -fuseR * 0.28, 0), dragLen, 0x0284c7, 10, 6));
+
+  // 8. Garisan Aliran Angin Dinamik
+  buildWindStreaks(p, uavGroup);
 }
