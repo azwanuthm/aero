@@ -3,43 +3,90 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Panduan Teori: Prandtl Lifting-Line Theory &amp; Terowong Angin</title>
+  <title>Panduan Teori: Aerodinamik Sayap, Prandtl LLT &amp; Terowong Angin</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
-    onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+    onload="renderMathInElement(document.body, {
+      delimiters: [
+        {left: '$$', right: '$$', display: true},
+        {left: '$', right: '$', display: false}
+      ],
+      throwOnError: false
+    });"></script>
   <style>
-    body { margin: 0; font-family: Inter, system-ui, sans-serif; background: #f8fafc; color: #1e293b; line-height: 1.68; }
-    .wrap { max-width: 880px; margin: 0 auto; padding: 36px 24px 72px; }
+    body { margin: 0; font-family: Inter, system-ui, sans-serif; background: #f8fafc; color: #1e293b; line-height: 1.7; }
+    .wrap { max-width: 900px; margin: 0 auto; padding: 36px 24px 72px; }
     .hero { background: linear-gradient(135deg, #0f172a, #1d4ed8); color: #fff; border-radius: 16px; padding: 28px 32px; margin-bottom: 32px; }
     .hero h1 { margin: 0 0 8px; font-size: 25px; }
     .hero p { margin: 0; color: #dbeafe; font-size: 14.5px; }
-    h2 { font-size: 19px; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 6px; margin-top: 32px; }
+    h2 { font-size: 19.5px; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 6px; margin-top: 34px; }
+    h3 { font-size: 15.5px; color: #1d4ed8; margin-top: 20px; }
     .eq { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 18px; margin: 14px 0; overflow-x: auto; }
     .note { background: #eff6ff; border-left: 4px solid #2563eb; padding: 14px 16px; border-radius: 8px; margin: 16px 0; font-size: 14px; }
+    .warn { background: #fef2f2; border-left: 4px solid #dc2626; padding: 14px 16px; border-radius: 8px; margin: 16px 0; font-size: 14px; color: #7f1d1d; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; margin: 14px 0; font-size: 13.5px; border: 1px solid #e2e8f0; }
+    th { background: #0f172a; color: #fff; padding: 10px 12px; text-align: left; }
+    td { padding: 10px 12px; border-top: 1px solid #e2e8f0; vertical-align: top; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="hero">
-      <h1>Panduan Teknikal: Prandtl Lifting-Line Theory (LLT) &amp; Ujian Terowong Angin</h1>
-      <p>Rujukan teori aerodinamik sayap terhingga (finite wing), seretan aruhan, kecekapan Oswald, dan pengesahan CFD/makmal.</p>
+      <h1>Panduan Teknikal: Aerodinamik Sayap 3D, Prandtl LLT &amp; Pengesahan CFD</h1>
+      <p>Rujukan pembelajaran dari sifar tentang penjanaan daya angkat, asal nilai $C_L$, keselamatan <em>tip stall</em>, cara membaca graf taburan beban, dan hubungannya dengan simulasi CFD.</p>
     </div>
 
-    <h2>1. Sayap 2D vs. Sayap 3D Terhingga</h2>
-    <p>Pada sayap 3D sebenar, perbezaan tekanan tinggi di bawah sayap dan tekanan rendah di atas sayap menyebabkan udara melencong di hujung sayap membentuk <strong>pusaran hujung (tip vortex)</strong>. Pusaran ini mencipta aliran ke bawah (<em>downwash</em>) yang menurunkan sudut serangan efektif:</p>
+    <h2>1. Mengapa Sayap 3D Berbeza daripada Aerofoil 2D?</h2>
+    <p>Dalam teori aerofoil 2D, sayap dianggap panjang tidak terhingga—udara hanya mengalir dari depan ke belakang. Namun, pada <strong>sayap 3D terhingga (finite wing)</strong>, udara bertekanan tinggi di bawah sayap akan melencong naik mengelilingi hujung sayap ke kawasan tekanan rendah di atas, membentuk <strong>pusaran hujung (tip vortex)</strong>.</p>
+    <p>Pusaran ini mencipta komponen aliran ke bawah (<em>downwash</em>) dengan sudut aruhan $\alpha_i(y)$, sekali gus menurunkan sudut serangan sebenar yang dirasai oleh setiap keratan sayap:</p>
     <div class="eq">$$\alpha_{\text{eff}}(y) = \alpha_{\text{geom}}(y) - \alpha_i(y)$$</div>
-
-    <h2>2. Seretan Aruhan &amp; Kecekapan Oswald ($e$)</h2>
-    <p>Akibat <em>downwash</em>, vektor daya angkat condong ke belakang dan menjana <strong>Seretan Aruhan ($C_{Di}$)</strong>:</p>
+    <p>Akibat <em>downwash</em>, vektor daya angkat condong sedikit ke belakang dan melahirkan <strong>Seretan Aruhan ($C_{Di}$)</strong>—harga fizikal yang wajib dibayar setiap kali sayap 3D menjana daya angkat:</p>
     <div class="eq">$$C_{Di} = \frac{C_L^2}{\pi \cdot AR \cdot e}$$</div>
-    <p>Taburan angkatan <strong>eliptikal</strong> menghasilkan $e = 1.0$ (seretan aruhan paling minimum). Meningkatkan Nisbah Aspek ($AR = b^2/S$) atau melaras <em>Taper Ratio</em> sekitar $0.45 - 0.65$ membantu mendekati kecekapan eliptikal.</p>
+    <p>Di mana $AR = b^2 / S$ ialah <strong>Nisbah Aspek</strong> dan $e$ ialah <strong>Kecekapan Oswald</strong> ($e = 1.0$ bagi taburan angkatan eliptikal ideal).</p>
 
-    <h2>3. Peranan Washout &amp; Keselamatan Tip Stall</h2>
-    <p><strong>Washout</strong> ialah piuhan geometri di mana hujung sayap mempunyai sudut serangan lebih rendah berbanding pangkal. Ini memastikan pangkal sayap mengalami <em>stall</em> terlebih dahulu supaya kawalan aileron di hujung sayap kekal berfungsi.</p>
+    <h2>2. Asal Nilai $C_L$ &amp; Mengapa $\alpha_{\text{eff}}$ Negatif Masih Boleh Menjana Daya Angkat</h2>
+    <p>Bagi setiap stesen sepanjang rentang sayap, pekali daya angkat tempatan $c_l(y)$ tidak diteka secara rawak, sebaliknya bergantung pada jarak antara sudut serangan efektif $\alpha_{\text{eff}}$ dengan <strong>sudut angkat sifar ($\alpha_0$)</strong> bagi profil aerofoil tersebut:</p>
+    <div class="eq">$$c_l(y) \approx a_0 \left( \alpha_{\text{eff}}(y) - \alpha_0 \right)$$</div>
+    <div class="note">
+      <strong>Kenapa $\alpha_{\text{eff}}$ negatif dalam jadual masih memberi $C_L$ positif?</strong><br/>
+      Profil simetri seperti <strong>NACA 0012</strong> mempunyai $\alpha_0 = 0^\circ$. Sebaliknya, profil melengkung (berkamber) seperti <strong>Clark Y ($\alpha_0 \approx -3.2^\circ$)</strong> atau <strong>NACA 4412 ($\alpha_0 \approx -4.0^\circ$)</strong> masih menghasilkan perbezaan tekanan positif walaupun hidung sayap menunduk sedikit—selagi $\alpha_{\text{eff}} &gt; \alpha_0$. Daya angkat hanya jatuh kepada sifar apabila $\alpha_{\text{eff}}$ mencecah $\alpha_0$ atau di hujung sayap ($100\%$) akibat kebocoran tekanan.
+    </div>
+
+    <h2>3. Bagaimana Enjin Prandtl Lifting-Line Theory (LLT) Berfungsi?</h2>
+    <p>Aplikasi ini menggunakan <strong>Kaedah Siri Fourier (20 Stesen)</strong> untuk menyelesaikan persamaan kamiran-bezaan Prandtl secara masa nyata:</p>
+    <ol>
+      <li>Kedudukan separa-rentang dipetakan kepada sudut $\theta$ melalui $y / (b/2) = \cos\theta$ bagi memadatkan resolusi di bahagian hujung sayap.</li>
+      <li>Taburan peredaran vorteks simetri dikembangkan kepada 20 harmonik ganjil ($n = 1, 3, 5, \dots, 39$):
+        <div class="eq">$$\Gamma(\theta) = 2 b V_\infty \sum_{n=1,3,\dots}^{39} A_n \sin(n\theta)$$</div>
+      </li>
+      <li>Sistem matriks linear $20 \times 20$ diselesaikan untuk mendapatkan $A_n$, lalu memberikan $C_L = \pi \cdot AR \cdot A_1$ dan $e = (1 + \delta)^{-1}$.</li>
+      <li>Enjin menambah model geseran profil $C_{D0}(Re)$ mengikut Nombor Reynolds tempatan serta semakan had <em>stall</em> ($\alpha_{\text{eff}} &gt; \alpha_{\text{stall}}$) untuk anggaran $C_D$ dan $L/D$ yang realistik.</li>
+    </ol>
+
+    <h2>4. Memahami <em>Tip Stall</em>, <em>Washout</em> &amp; Cara Membaca Graf Taburan Beban</h2>
+    <p><strong>Tip Stall</strong> berlaku apabila zon hujung sayap ($70\%$–$100\%$ rentang) mengalami pemisahan aliran lebih awal berbanding pangkal. Oleh kerana permukaan kawalan olengan (<em>aileron</em>) terletak di hujung sayap, <em>tip stall</em> boleh menyebabkan pesawat hilang kawalan secara mendadak.</p>
+    <div class="warn">
+      <strong>Cara Mengelakkan Tip Stall:</strong> Elakkan menggunakan <em>Taper Ratio</em> terlalu kecil (cth: $0.30$) tanpa <em>Washout</em>. Gunakan <strong>Washout ($2^\circ$–$3^\circ$)</strong> untuk merendahkan sudut serangan di hujung sayap supaya bahagian pangkal (<em>root</em>) sentiasa <em>stall</em> dahulu.
+    </div>
+
+    <h3>Panduan Membaca Graf 1 (Taburan Sepanjang Rentang)</h3>
+    <ul>
+      <li><strong>Kiri ($0\%$) ➔ Kanan ($100\%$):</strong> Paksi mengufuk bermula dari <strong>pangkal sayap (root)</strong> di kiri menuju ke <strong>hujung sayap (tip)</strong> di kanan.</li>
+      <li><strong>Garisan Biru ($c \cdot C_L$) vs. Kelabu Putus-Putus (Eliptikal):</strong> Semakin rapat kedua-dua garisan ini, semakin tinggi kecekapan Oswald ($e$) dan semakin rendah seretan aruhan.</li>
+      <li><strong>Garisan Oren ($C_L$ Tempatan) vs. Zon Merah Muda:</strong> Puncak garisan oren menandakan titik pertama yang akan <em>stall</em>. Pastikan puncaknya kekal di sebelah kiri (pangkal) dan tidak membonjol di dalam zon merah muda ($70\%$–$100\%$).</li>
+    </ul>
+
+    <h2>5. Peranan LLT vs. Simulasi CFD (SolidWorks Flow Simulation / ANSYS)</h2>
+    <table>
+      <tr><th>Aspek</th><th>Prandtl LLT (Aplikasi Web Ini)</th><th>CFD 3D (SWFS / ANSYS)</th></tr>
+      <tr><td><strong>Kelajuan &amp; Fungsi</strong></td><td>~1 milisaat; ideal untuk saringan awal &amp; membina gerak hati <em>trade-off</em>.</td><td>Minit hingga jam; ideal untuk pengesahan akhir model <code>.STEP</code>.</td></tr>
+      <tr><td><strong>Kekuatan Fizik</strong></td><td>Jelas memisahkan punca $C_{D0}$, $C_{Di}$, $e$, dan risiko <em>tip stall</em>.</td><td>Menangkap lapisan sempadan 3D penuh, pemisahan aliran, dan kesan <em>Sting Mount</em>.</td></tr>
+      <tr><td><strong>Limitasi</strong></td><td>Kurang tepat bagi <em>Sweep</em> $&gt; 25^\circ$, $AR &lt; 3$, atau pasca-<em>stall</em> berat.</td><td>Sensitif kepada kualiti <em>mesh</em>, model gelora, dan syarat sempadan.</td></tr>
+    </table>
 
     <div class="note">
-      <strong>Nota Pengesahan Makmal:</strong> Perbezaan 5%–15% antara ramalan LLT dan keputusan CFD 3D atau terowong angin adalah normal kerana LLT mengandaikan aliran tak termampat, tanpa gangguan dinding terowong (<em>wall blockage</em>), dan mengabaikan pemisahan aliran 3D pada sudut sapuan tinggi.
+      <strong>Nota Pengesahan Makmal:</strong> Perbezaan sekitar <strong>5%–15%</strong> pada Daya Angkat dan <strong>10%–25%</strong> pada Daya Seretan antara ramalan LLT dan keputusan CFD 3D atau ujian terowong angin adalah normal. Gunakan perbezaan ini untuk membincangkan kesan kelikatan, gangguan pemegang (<em>mount</em>), dan sekatan dinding terowong (<em>wall blockage</em>) di dalam laporan makmal anda.
     </div>
   </div>
 </body>
