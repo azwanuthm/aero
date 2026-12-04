@@ -319,12 +319,10 @@ $('btnExportCSV').addEventListener('click', () => {
   if (!lastState) return;
   const { p, m } = lastState;
   const polar = computePolarSweep(p, customAirfoilData);
-  const header = 'Alpha_deg,CL,CD,CD0,CDi,L_over_D,Lift_N,Drag_N,Status
-';
+  const header = 'Alpha_deg,CL,CD,CD0,CDi,L_over_D,Lift_N,Drag_N,Status\n';
   const rows = polar.map((pt) =>
     `${pt.alpha},${pt.CL.toFixed(4)},${pt.CD.toFixed(5)},${pt.CD0.toFixed(5)},${pt.CDi.toFixed(5)},${pt.LD.toFixed(2)},${pt.liftN.toFixed(3)},${pt.dragN.toFixed(3)},${pt.stalled ? 'STALL' : 'LANCAR'}`
-  ).join('
-');
+  ).join('\n');
   downloadBlob(new Blob([header + rows], { type: 'text/csv;charset=utf-8' }), `Polar_LLT_${p.airfoilType}_AR${m.AR.toFixed(1)}.csv`);
 });
 
