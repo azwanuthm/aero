@@ -72,7 +72,8 @@ export function enforceConstraints(rawP, rawM = null) {
   p.dihedralDeg = Math.max(-5, Math.min(12, Number(p.dihedralDeg) || 0));
   p.teMinMm = Math.max(0.3, Math.min(1.5, Number(p.teMinMm) || 0.55));
   p.airSpeed = Math.max(3, Math.min(80, Number(p.airSpeed) || 22));
-  p.alphaDeg = Math.max(-8, Math.min(20, Number(p.alphaDeg) || 5));
+  const rawAlpha = Number(p.alphaDeg);
+  p.alphaDeg = Math.max(-8, Math.min(20, Number.isFinite(rawAlpha) ? rawAlpha : 5));
   p.altitudeM = Math.max(0, Math.min(3000, Number(p.altitudeM) || 0));
 
   if (!rawM) return { p };
@@ -411,7 +412,17 @@ export function computePolarSweep(p, customData = null) {
   const pts = [];
   for (let a = -4; a <= 16; a += 1) {
     const res = solveLLT({ ...p, alphaDeg: a }, customData);
-    pts.push({ alpha: a, CL: res.CL, CD: res.CD, LD: res.LD, stalled: res.stalledCount >= 3 });
+    pts.push({
+      alpha: a,
+      CL: res.CL,
+      CD: res.CD,
+      CD0: res.CD0,
+      CDi: res.CDi,
+      LD: res.LD,
+      liftN: res.liftN,
+      dragN: res.dragN,
+      stalled: res.stalledCount >= 3
+    });
   }
   return pts;
 }

@@ -1,4 +1,6 @@
-// Pembina Geometri 3D Sayap Statik (Lofted Mesh Parametrik + Ribs + Vektor Aliran/Daya)
+// Pembina Geometri 3D Sayap Statik:
+// - Lofted Mesh Parametrik + Peta Warna 3D (Zon CL & Stall dari Prandtl LLT)
+// - Keratan Bilah (Ribs), Vektor Daya, Garisan Arus (Downwash) & Pusaran Hujung (Wingtip Vortex)
 import * as THREE from 'three';
 import {
   generateAirfoil2D,
@@ -19,14 +21,49 @@ function disposeGroup(group) {
   }
 }
 
+// Interpolasi data stesen LLT pada kedudukan u (0..1)
+function sampleLLTStation(u, stations) {
+  if (!stations || stations.length === 0) {
+    return { cl: 0, clMaxLocal: 1.3, alphaIndDeg: 0, stalled: false };
+  }
+  let best = stations[0];
+  let minDiff = Math.abs(stations[0].u - u);
+  for (let i = 1; i < stations.length; i++) {
+    const d = Math.abs(stations[i].u - u);
+    if (d < minDiff) {
+      minDiff = d;
+      best = stations[i];
+    }
+  }
+  return best;
+}
+
+// Pemetaan warna fizik: Biru (Lancar) -> Hijau/Kuning (Beban Tinggi) -> Merah (Stall)
+function getAeroHeatColor(st) {
+  const col = new THREE.Color();
+  if (st.stalled) {
+    return col.set('#e11d48'); // Merah terang: Stall
+  }
+  const ratio = Math.max(0, Math.min(1.0, Math.abs(st.cl) / Math.max(0.5, st.clMaxLocal)));
+  if (ratio < 0.45) {
+    col.lerpColors(new THREE.Color('#2563eb'), new THREE.Color('#06b6d4'), ratio / 0.45);
+  } else if (ratio < 0.78) {
+    col.lerpColors(new THREE.Color('#06b6d4'), new THREE.Color('#f59e0b'), (ratio - 0.45) / 0.33);
+  } else {
+    col.lerpColors(new THREE.Color('#f59e0b'), new THREE.Color('#ef4444'), (ratio - 0.78) / 0.22);
+  }
+  return col;
+}
+
 // Bina satu separuh sayap (side = +1 untuk +Z, -1 untuk -Z) sebagai BufferGeometry tertutup (watertight)
-function buildHalfWingGeometry(p, customData, side = 1) {
+function buildHalfWingGeometry(p, m, customData, side = 1, useHeatmap = false) {
   const halfSpan = p.spanMm / 2;
   const nSpan = 28;
   const baseProfile = generateAirfoil2D(1.0, p.airfoilType, p.teMinMm / p.rootChordMm, customData, 32);
   const nProf = baseProfile.length;
 
   const positions = [];
+  const colors = [];
   const indices = [];
 
   for (let s = 0; s <= nSpan; s++) {
@@ -40,17 +77,19 @@ function buildHalfWingGeometry(p, customData, side = 1) {
     const cosT = Math.cos(twistRad);
     const sinT = Math.sin(twistRad);
 
+    const st = sampleLLTStation(u, m.stations);
+    const col = useHeatmap ? getAeroHeatColor(st) : new THREE.Color('#2563eb');
+
     for (let k = 0; k < nProf; k++) {
       const lx = baseProfile[k].x * chord;
       const ly = baseProfile[k].y * chord;
-      // Putar mengikut washout (twist positif menundukkan muncung)
       const rx = lx * cosT + ly * sinT + sweepX;
       const ry = -lx * sinT + ly * cosT + dihedralY;
       positions.push(rx, ry, z);
+      colors.push(col.r, col.g, col.b);
     }
   }
 
-  // Sambungkan segmen permukaan sisi
   for (let s = 0; s < nSpan; s++) {
     for (let k = 0; k < nProf; k++) {
       const kNext = (k + 1) % nProf;
@@ -78,6 +117,9 @@ function buildHalfWingGeometry(p, customData, side = 1) {
   const centerIdx = positions.length / 3;
   positions.push(cx, cy, cz);
 
+  const tipCol = useHeatmap ? getAeroHeatColor(sampleLLTStation(1.0, m.stations)) : new THREE.Color('#2563eb');
+  colors.push(tipCol.r, tipCol.g, tipCol.b);
+
   for (let k = 0; k < nProf; k++) {
     const kNext = (k + 1) % nProf;
     if (side > 0) {
@@ -89,38 +131,141 @@ function buildHalfWingGeometry(p, customData, side = 1) {
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
 }
 
+// Bina Garisan Arus (Downwash) & Pusaran Hujung Heliks (Wingtip Vortex) berasaskan fizik LLT
+function buildFlowVisuals(p, m, flowGroup) {
+  disposeGroup(flowGroup);
+  flowGroup.userData.vortices = [];
+
+  const halfSpan = p.spanMm / 2;
+  const alphaRad = (p.alphaDeg * Math.PI) / 180;
+
+  // 1. Garisan Arus (Streamlines) di 5 kedudukan rentang dengan pesongan downwash sebenar (alpha_i)
+  const streamFracs = [-0.78, -0.40, 0.0, 0.40, 0.78];
+  const streamMat = new THREE.LineBasicMaterial({
+    color: '#0284c7',
+    transparent: true,
+    opacity: 0.48
+  });
+
+  streamFracs.forEach((sf) => {
+    const u = Math.abs(sf);
+    const z = sf * halfSpan;
+    const st = sampleLLTStation(u, m.stations);
+    const chord = getLocalChordMm(u, p);
+    const sweepX = getLocalSweepMm(u, p);
+    const dihedralY = getLocalDihedralMm(u, p);
+
+    // Pesongan aliran ke bawah (downwash) di belakang sayap berkadar dengan alpha_ind
+    const downwashRad = (st.alphaIndDeg * Math.PI) / 180;
+    const xStart = sweepX - chord * 1.3;
+    const xLE = sweepX - chord * 0.25;
+    const xTE = sweepX + chord * 0.75;
+    const xEnd = xTE + chord * 2.1;
+
+    // Ketinggian pinggir depan & belakang selepas putaran alpha
+    const yLE = dihedralY + (chord * 0.25) * Math.sin(alphaRad) + chord * 0.14;
+    const yTE = dihedralY - (chord * 0.75) * Math.sin(alphaRad) + chord * 0.06;
+    const yWakeEnd = yTE - Math.tan(downwashRad) * (xEnd - xTE) * 1.6;
+
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(xStart, dihedralY + chord * 0.08, z),
+      new THREE.Vector3(xLE, yLE, z),
+      new THREE.Vector3(xTE, yTE, z),
+      new THREE.Vector3(xEnd, yWakeEnd, z)
+    ]);
+    const pts = curve.getPoints(28);
+    flowGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), streamMat));
+  });
+
+  // 2. Pusaran Hujung (Wingtip Vortices) — hanya wujud apabila |CL| > 0.03
+  const absCL = Math.abs(m.CL);
+  if (absCL < 0.03) return;
+
+  // Keamatan pusaran berkadar dengan |CL| / AR (selari dengan seretan aruhan CDi)
+  const vortexStrength = Math.min(1.6, (absCL / Math.max(2.0, m.AR)) * 5.2);
+  const tipChord = getLocalChordMm(1.0, p);
+  const tipSweep = getLocalSweepMm(1.0, p);
+  const tipDihedral = getLocalDihedralMm(1.0, p);
+  const tipTE_X = tipSweep + tipChord * 0.75;
+  const tipTE_Y = tipDihedral - tipChord * 0.75 * Math.sin(alphaRad);
+
+  const wakeLen = Math.max(140, p.rootChordMm * 2.4);
+  const avgDownwashRad = (m.stations[m.stations.length - 1]?.alphaIndDeg || 0) * (Math.PI / 180);
+  const liftSign = m.CL >= 0 ? 1 : -1;
+
+  [-1, 1].forEach((side) => {
+    const vortexPivot = new THREE.Group();
+    vortexPivot.position.set(tipTE_X, tipTE_Y, side * halfSpan);
+
+    // Arah putaran fizik: tekanan tinggi di bawah melengkung naik & ke dalam di hujung sayap
+    // Untuk side=+1 (+Z) dan CL>0: putaran melawan jam (+X axis) -> dir = +1
+    const spinDir = side * liftSign;
+
+    const turns = 2.8 + vortexStrength * 1.6;
+    const nPts = 90;
+    const baseRadius = 3.5 + vortexStrength * 7.5;
+
+    // 2 jalur heliks (teras dalam + luar) untuk visualisasi jelas
+    [0, Math.PI].forEach((phaseOffset, idx) => {
+      const pts = [];
+      for (let i = 0; i <= nPts; i++) {
+        const t = i / nPts;
+        const x = t * wakeLen;
+        // Jejari mengembang sedikit akibat resapan kelikatan (viscous core growth)
+        const r = baseRadius * (0.35 + 0.85 * Math.sqrt(t));
+        const ang = spinDir * (t * turns * Math.PI * 2) + phaseOffset;
+        const y = r * Math.sin(ang) - Math.tan(avgDownwashRad) * x * 0.9;
+        const z = r * Math.cos(ang);
+        pts.push(new THREE.Vector3(x, y, z));
+      }
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      const mat = new THREE.LineBasicMaterial({
+        color: idx === 0 ? '#0ea5e9' : '#6366f1',
+        transparent: true,
+        opacity: Math.min(0.85, 0.25 + vortexStrength * 0.45)
+      });
+      vortexPivot.add(new THREE.Line(geo, mat));
+    });
+
+    vortexPivot.userData.spinDir = spinDir;
+    vortexPivot.userData.vortexStrength = vortexStrength;
+    flowGroup.add(vortexPivot);
+    flowGroup.userData.vortices.push(vortexPivot);
+  });
+}
+
 export function rebuildWing3D(p, m, customData, viewer, opts) {
-  const { wingGroup, ribsGroup, vectorsGroup } = viewer;
+  const { wingGroup, ribsGroup, vectorsGroup, flowGroup } = viewer;
   disposeGroup(wingGroup);
   disposeGroup(ribsGroup);
   disposeGroup(vectorsGroup);
 
+  const useHeatmap = Boolean(opts.showHeatmap);
   const wingMat = new THREE.MeshStandardMaterial({
-    color: '#2563eb',
-    roughness: 0.36,
-    metalness: 0.12,
+    color: useHeatmap ? '#ffffff' : '#2563eb',
+    vertexColors: useHeatmap,
+    roughness: 0.38,
+    metalness: 0.10,
     side: THREE.DoubleSide
   });
 
-  // Bina Sayap Penuh (Kanan +Z dan Kiri -Z)
-  const rightGeo = buildHalfWingGeometry(p, customData, 1);
-  const leftGeo = buildHalfWingGeometry(p, customData, -1);
+  const rightGeo = buildHalfWingGeometry(p, m, customData, 1, useHeatmap);
+  const leftGeo = buildHalfWingGeometry(p, m, customData, -1, useHeatmap);
   wingGroup.add(new THREE.Mesh(rightGeo, wingMat));
   wingGroup.add(new THREE.Mesh(leftGeo, wingMat));
 
-  // Putar keseluruhan sayap mengikut sudut serangan (alpha) untuk visualisasi terowong angin
   const alphaRad = (p.alphaDeg * Math.PI) / 180;
   wingGroup.rotation.z = -alphaRad;
   ribsGroup.rotation.z = -alphaRad;
 
-  // Keratan Bilah (Ribs) untuk membantu intuisi bentuk aerofoil
   if (opts.showRibs) {
-    const ribMat = new THREE.LineBasicMaterial({ color: '#0f172a', transparent: true, opacity: 0.55 });
+    const ribMat = new THREE.LineBasicMaterial({ color: '#0f172a', transparent: true, opacity: 0.50 });
     const baseProfile = generateAirfoil2D(1.0, p.airfoilType, p.teMinMm / p.rootChordMm, customData, 32);
     const stations = [-1.0, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1.0];
     const halfSpan = p.spanMm / 2;
@@ -148,20 +293,23 @@ export function rebuildWing3D(p, m, customData, viewer, opts) {
     });
   }
 
-  // Vektor Aliran Udara (+X), Daya Angkat (+Y), & Daya Seretan (+X)
   if (opts.showVectors) {
     const refLen = Math.max(40, p.rootChordMm * 0.9);
-    // Anak panah arah angin (V_inf) datang dari -X ke +X
     const windOrigin = new THREE.Vector3(-p.rootChordMm * 1.15, 0, 0);
     vectorsGroup.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), windOrigin, refLen * 0.75, 0x0284c7, 12, 7));
 
-    // Vektor Daya Angkat (Hijau, ke atas +Y)
     const liftLen = Math.max(25, Math.min(120, Math.abs(m.CL) * 55));
     const liftDir = new THREE.Vector3(0, m.CL >= 0 ? 1 : -1, 0);
     vectorsGroup.add(new THREE.ArrowHelper(liftDir, new THREE.Vector3(0, 0, 0), liftLen, 0x10b981, 14, 8));
 
-    // Vektor Daya Seretan (Merah, ke belakang +X)
     const dragLen = Math.max(18, Math.min(90, m.CD * 280));
     vectorsGroup.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 0), dragLen, 0xef4444, 10, 6));
+  }
+
+  if (opts.showFlow) {
+    buildFlowVisuals(p, m, flowGroup);
+  } else {
+    disposeGroup(flowGroup);
+    flowGroup.userData.vortices = [];
   }
 }

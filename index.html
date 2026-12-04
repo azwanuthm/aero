@@ -143,10 +143,19 @@
       <!-- Kotak Diagnostik -->
       <div id="diagBox" class="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[10.5px] leading-snug space-y-1"></div>
 
-      <!-- Paparan Visual -->
-      <div class="space-y-1 text-[11px] font-medium text-slate-700 px-1">
+      <!-- Paparan Visual Fizikal -->
+      <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-1.5 text-[11px] font-medium text-slate-700">
+        <div class="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">Visualisasi Fizik 3D</div>
+        <label class="flex items-center gap-2 cursor-pointer"><input id="chkHeatmap" type="checkbox" checked class="accent-blue-600" /> Peta Warna 3D (Zon C<sub>L</sub> &amp; Stall)</label>
+        <div id="heatmapLegend" class="pl-5 pb-1">
+          <div class="h-2 w-full rounded-full" style="background: linear-gradient(90deg, #2563eb 0%, #06b6d4 45%, #f59e0b 78%, #e11d48 100%);"></div>
+          <div class="flex justify-between text-[9.5px] text-slate-500 font-semibold mt-0.5">
+            <span>Lancar</span><span>Beban Tinggi</span><span class="text-rose-600">Stall</span>
+          </div>
+        </div>
+        <label class="flex items-center gap-2 cursor-pointer"><input id="chkFlow" type="checkbox" checked class="accent-blue-600" /> Garisan Arus &amp; Pusaran Hujung (Vortex)</label>
         <label class="flex items-center gap-2 cursor-pointer"><input id="chkRibs" type="checkbox" checked class="accent-blue-600" /> Papar Keratan Bilah (Ribs)</label>
-        <label class="flex items-center gap-2 cursor-pointer"><input id="chkVectors" type="checkbox" checked class="accent-blue-600" /> Vektor Aliran (Biru), Lift (Hijau), Drag (Merah)</label>
+        <label class="flex items-center gap-2 cursor-pointer"><input id="chkVectors" type="checkbox" checked class="accent-blue-600" /> Vektor Aliran, Lift (Hijau) &amp; Drag (Merah)</label>
       </div>
 
       <!-- Eksport CAD & Laporan -->
@@ -159,7 +168,10 @@
         <button id="btnStepCFD" class="w-full rounded-lg bg-violet-600 py-1.5 text-[11px] font-bold text-white hover:bg-violet-700 disabled:opacity-50">STEP: Multi-Body CFD (Sayap + Domain)</button>
         <div id="cadStatus" class="hidden rounded-lg bg-indigo-50 px-2 py-1 text-center text-[10.5px] font-semibold text-indigo-700"></div>
         <button id="btnReportHTML" class="w-full rounded-lg bg-sky-600 py-2 text-[11px] font-extrabold text-white hover:bg-sky-700 shadow-sm">Laporan Pengiraan &amp; Panduan CFD (.html)</button>
-        <button id="btnParamModal" class="w-full rounded-lg bg-emerald-600 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700">Ringkasan Parameter (.txt)</button>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="btnParamModal" class="rounded-lg bg-emerald-600 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700">Parameter (.txt)</button>
+          <button id="btnExportCSV" class="rounded-lg bg-teal-600 py-1.5 text-[11px] font-bold text-white hover:bg-teal-700">Data Polar (.csv)</button>
+        </div>
         <details class="text-[11px] text-slate-600">
           <summary class="cursor-pointer font-semibold hover:text-slate-900">Eksport Mesh Cetakan 3D (.STL)</summary>
           <div class="mt-1.5 grid grid-cols-2 gap-1.5">
@@ -213,15 +225,21 @@
     </div>
   </aside>
 
-  <!-- Panel Kanan Atas: 3 Graf 2D -->
+  <!-- Panel Kanan Atas: 3 Graf 2D + Mod Perbandingan A vs B -->
   <aside class="fixed top-3 right-3 z-20 w-[285px] rounded-2xl bg-white/92 p-3 shadow-lg backdrop-blur-md border border-slate-200/90 space-y-2">
     <div class="flex items-center justify-between gap-2">
       <div class="text-xs font-extrabold text-slate-800">Analisis 2D &amp; Polar</div>
       <span id="stationBadge" class="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">Re=0k</span>
     </div>
-    <canvas id="canvasAirfoil" width="260" height="78" class="w-full rounded-xl border border-slate-200 bg-slate-50"></canvas>
-    <canvas id="canvasPolar" width="260" height="88" class="w-full rounded-xl border border-slate-200 bg-slate-50"></canvas>
-    <canvas id="canvasSpan" width="260" height="86" class="w-full rounded-xl border border-slate-200 bg-slate-50"></canvas>
+    <!-- Kawalan Perbandingan A vs B -->
+    <div class="flex items-center gap-1.5">
+      <button id="btnLockBaseline" class="flex-1 rounded-lg bg-purple-600 px-2 py-1 text-[10.5px] font-bold text-white hover:bg-purple-700 transition">📌 Kunci Rujukan (A)</button>
+      <button id="btnClearBaseline" class="hidden rounded-lg border border-purple-300 bg-purple-50 px-2 py-1 text-[10.5px] font-bold text-purple-700 hover:bg-purple-100">Padam A</button>
+    </div>
+    <div id="baselineDeltaBox" class="hidden rounded-lg border border-purple-200 bg-purple-50/80 px-2 py-1.5 text-[10px] font-mono text-purple-950 space-y-0.5"></div>
+    <canvas id="canvasAirfoil" width="260" height="72" class="w-full rounded-xl border border-slate-200 bg-slate-50"></canvas>
+    <canvas id="canvasPolar" width="260" height="84" class="w-full rounded-xl border border-slate-200 bg-slate-50"></canvas>
+    <canvas id="canvasSpan" width="260" height="82" class="w-full rounded-xl border border-slate-200 bg-slate-50"></canvas>
   </aside>
 
   <!-- Panel Kanan Bawah: Metrik LLT -->

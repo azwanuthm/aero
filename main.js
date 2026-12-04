@@ -1,9 +1,10 @@
-// Konduktor Utama: Studio CAD Sayap & Aerofoil (Prandtl LLT + Eksport .STEP/.STL + Muat Naik .dat)
+// Konduktor Utama: Studio CAD Sayap & Aerofoil
+// Prandtl LLT + Peta Warna 3D + Pusaran Hujung + Perbandingan A vs B + Eksport .STEP/.STL/.CSV
 import * as THREE from 'three';
 import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js';
 
 import { PRESETS } from './presets.js';
-import { solveLLT, enforceConstraints, parseSeligDat } from './wingMath.js';
+import { solveLLT, enforceConstraints, parseSeligDat, computePolarSweep } from './wingMath.js';
 import { createViewer } from './viewer3D.js';
 import { rebuildWing3D } from './wingBuilder.js';
 import { rebuildMount3D } from './mountBuilder.js';
@@ -16,6 +17,7 @@ const viewer = createViewer($('canvasWrap'));
 let activeWorkspace = 'wing';
 let customAirfoilData = null;
 let lastState = null;
+let baselineA = null;
 
 function readState() {
   const rawP = {
@@ -79,6 +81,35 @@ function renderDiagnostics(diags) {
   box.innerHTML = diags.slice(0, 3).map((item) => `<div class="font-semibold">${item.level === 'error' ? '⛔' : '⚠'} ${item.text}</div>`).join('');
 }
 
+function renderBaselineDelta(curM) {
+  const box = $('baselineDeltaBox');
+  if (!baselineA) {
+    box.classList.add('hidden');
+    $('btnClearBaseline').classList.add('hidden');
+    return;
+  }
+  $('btnClearBaseline').classList.remove('hidden');
+  box.classList.remove('hidden');
+
+  const fmt = (diff, dec = 2, invertGood = false) => {
+    const sign = diff >= 0 ? '+' : '';
+    const isGood = invertGood ? diff <= 0 : diff >= 0;
+    const cls = Math.abs(diff) < 1e-4 ? 'text-slate-600' : (isGood ? 'text-emerald-700 font-bold' : 'text-rose-700 font-bold');
+    return `<span class="${cls}">${sign}${diff.toFixed(dec)}</span>`;
+  };
+
+  const dCL = curM.CL - baselineA.m.CL;
+  const dCD = curM.CD - baselineA.m.CD;
+  const dLD = curM.LD - baselineA.m.LD;
+  const dL = curM.liftN - baselineA.m.liftN;
+
+  box.innerHTML = `
+    <div class="font-sans text-[9.5px] font-bold text-purple-800 truncate">Rujukan A: ${baselineA.label}</div>
+    <div class="flex justify-between"><span>ΔCL: ${fmt(dCL, 3)}</span><span>ΔCD: ${fmt(dCD, 4, true)}</span></div>
+    <div class="flex justify-between"><span>ΔL/D: ${fmt(dLD, 1)}</span><span>ΔLift: ${fmt(dL, 2)} N</span></div>
+  `;
+}
+
 function updateAll() {
   const { p, m: mount } = readState();
   const res = solveLLT(p, customAirfoilData);
@@ -86,6 +117,9 @@ function updateAll() {
 
   syncLabels(p, mount, res);
   renderDiagnostics(res.diagnostics);
+  renderBaselineDelta(res);
+
+  $('heatmapLegend').classList.toggle('hidden', !$('chkHeatmap').checked);
 
   const badge = $('badgeFlowState');
   if (res.stalledCount >= 3) {
@@ -105,6 +139,8 @@ function updateAll() {
   $('outRe').textContent = Math.round(res.reMAC).toLocaleString();
 
   rebuildWing3D(p, res, customAirfoilData, viewer, {
+    showHeatmap: $('chkHeatmap').checked,
+    showFlow: $('chkFlow').checked,
     showRibs: $('chkRibs').checked,
     showVectors: $('chkVectors').checked
   });
@@ -113,8 +149,26 @@ function updateAll() {
     visible: mount.enableMount || activeWorkspace === 'mount'
   });
 
-  drawCharts2D(p, res, customAirfoilData, $('canvasAirfoil'), $('canvasPolar'), $('canvasSpan'), $('stationBadge'));
+  drawCharts2D(p, res, customAirfoilData, $('canvasAirfoil'), $('canvasPolar'), $('canvasSpan'), $('stationBadge'), baselineA);
 }
+
+// Kunci / Padam Rujukan A (Perbandingan A vs B)
+$('btnLockBaseline').addEventListener('click', () => {
+  if (!lastState) return;
+  const { p, m } = lastState;
+  baselineA = {
+    label: `${m.airfoilName.split(' ')[0]} (α=${p.alphaDeg.toFixed(1)}°, AR=${m.AR.toFixed(1)})`,
+    polar: computePolarSweep(p, customAirfoilData),
+    stations: m.stations.map((s) => ({ ...s })),
+    m: { ...m }
+  };
+  updateAll();
+});
+
+$('btnClearBaseline').addEventListener('click', () => {
+  baselineA = null;
+  updateAll();
+});
 
 // Penukar Workspace
 function switchWorkspace(ws) {
@@ -260,6 +314,20 @@ $('btnStlAll').addEventListener('click', () => {
   downloadBlob(new Blob([bin], { type: 'model/stl' }), `Sayap_Mount_${$('selAirfoil').value}.stl`);
 });
 
+// Eksport Data Polar (.CSV) untuk Excel / MATLAB
+$('btnExportCSV').addEventListener('click', () => {
+  if (!lastState) return;
+  const { p, m } = lastState;
+  const polar = computePolarSweep(p, customAirfoilData);
+  const header = 'Alpha_deg,CL,CD,CD0,CDi,L_over_D,Lift_N,Drag_N,Status
+';
+  const rows = polar.map((pt) =>
+    `${pt.alpha},${pt.CL.toFixed(4)},${pt.CD.toFixed(5)},${pt.CD0.toFixed(5)},${pt.CDi.toFixed(5)},${pt.LD.toFixed(2)},${pt.liftN.toFixed(3)},${pt.dragN.toFixed(3)},${pt.stalled ? 'STALL' : 'LANCAR'}`
+  ).join('
+');
+  downloadBlob(new Blob([header + rows], { type: 'text/csv;charset=utf-8' }), `Polar_LLT_${p.airfoilType}_AR${m.AR.toFixed(1)}.csv`);
+});
+
 $('btnReportHTML').addEventListener('click', () => {
   if (lastState) downloadHTMLReport(lastState.p, lastState.mount, lastState.m, customAirfoilData);
 });
@@ -295,8 +363,18 @@ document.querySelectorAll('input, select').forEach((el) => {
   }
 });
 
+// Gelung Animasi (termasuk putaran fizik Pusaran Hujung mengikut kelajuan aliran & kekuatan pusaran)
+const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const vortices = viewer.flowGroup.userData.vortices;
+  if (vortices && vortices.length > 0 && lastState) {
+    const speedFactor = (lastState.p.airSpeed / 22.0) * 3.2;
+    vortices.forEach((v) => {
+      v.rotation.x += v.userData.spinDir * (1.2 + v.userData.vortexStrength) * speedFactor * dt;
+    });
+  }
   viewer.controls.update();
   viewer.renderer.render(viewer.scene, viewer.camera);
 }

@@ -1,7 +1,8 @@
 // Visualisasi 2D: 1. Profil Aerofoil, 2. Keluk Polar CL vs α, 3. Taburan Angkatan vs Eliptikal Ideal
+// Menyokong Mod Perbandingan A vs. B (Garis Rujukan Ungu Putus-Putus)
 import { generateAirfoil2D, computePolarSweep } from './wingMath.js';
 
-export function drawCharts2D(p, m, customData, canvasAirfoil, canvasPolar, canvasSpan, badgeEl) {
+export function drawCharts2D(p, m, customData, canvasAirfoil, canvasPolar, canvasSpan, badgeEl, baseline = null) {
   if (badgeEl) {
     if (m.stalledCount >= 3) {
       badgeEl.textContent = `⚠ STALL (${m.stalledCount}/20)`;
@@ -50,7 +51,7 @@ export function drawCharts2D(p, m, customData, canvasAirfoil, canvasPolar, canva
     ctx.fillText(`${m.airfoilName} | α=${p.alphaDeg.toFixed(1)}°`, 8, H - 7);
   }
 
-  // 2. Kanvas Keluk Polar (CL vs α) + Titik Operasi Semasa
+  // 2. Kanvas Keluk Polar (CL vs α) + Titik Operasi Semasa + Rujukan A
   if (canvasPolar) {
     const ctx = canvasPolar.getContext('2d');
     const W = canvasPolar.width, H = canvasPolar.height;
@@ -65,7 +66,6 @@ export function drawCharts2D(p, m, customData, canvasAirfoil, canvasPolar, canva
     const xOf = (a) => padL + ((a - minA) / (maxA - minA)) * plotW;
     const yOf = (cl) => H - padB - ((Math.max(minCL, Math.min(maxCL, cl)) - minCL) / (maxCL - minCL)) * plotH;
 
-    // Paksi & garisan CL=0
     ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -80,7 +80,22 @@ export function drawCharts2D(p, m, customData, canvasAirfoil, canvasPolar, canva
     ctx.lineTo(W - padR, yOf(0));
     ctx.stroke();
 
-    // Lengkung CL
+    // Lengkung Rujukan A (jika dikunci)
+    if (baseline && baseline.polar) {
+      ctx.strokeStyle = '#9333ea';
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      baseline.polar.forEach((pt, i) => {
+        const px = xOf(pt.alpha), py = yOf(pt.CL);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Lengkung Semasa B
     ctx.strokeStyle = '#2563eb';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -91,7 +106,6 @@ export function drawCharts2D(p, m, customData, canvasAirfoil, canvasPolar, canva
     });
     ctx.stroke();
 
-    // Titik operasi semasa
     ctx.fillStyle = m.stalledCount >= 3 ? '#e11d48' : '#10b981';
     ctx.beginPath();
     ctx.arc(xOf(p.alphaDeg), yOf(m.CL), 4.5, 0, Math.PI * 2);
@@ -99,15 +113,19 @@ export function drawCharts2D(p, m, customData, canvasAirfoil, canvasPolar, canva
 
     ctx.font = 'bold 9px Inter, sans-serif';
     ctx.fillStyle = '#2563eb';
-    ctx.fillText('— Keluk CL vs α', padL + 2, 11);
+    ctx.fillText('— CL (Semasa)', padL + 2, 11);
+    if (baseline) {
+      ctx.fillStyle = '#9333ea';
+      ctx.fillText('-- Rujukan A', padL + 74, 11);
+    }
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(`CL=${m.CL.toFixed(2)}`, W - 52, 11);
+    ctx.fillText(`CL=${m.CL.toFixed(2)}`, W - 48, 11);
     ctx.fillStyle = '#64748b';
     ctx.fillText('-4°', padL, H - 4);
     ctx.fillText('16°', W - padR - 14, H - 4);
   }
 
-  // 3. Kanvas Taburan Angkatan Sepanjang Rentang (c·CL vs Eliptikal Ideal)
+  // 3. Kanvas Taburan Angkatan Sepanjang Rentang (c·CL vs Eliptikal Ideal + Rujukan A)
   if (canvasSpan) {
     const ctx = canvasSpan.getContext('2d');
     const W = canvasSpan.width, H = canvasSpan.height;
@@ -116,7 +134,8 @@ export function drawCharts2D(p, m, customData, canvasAirfoil, canvasPolar, canva
     const padL = 26, padR = 14, padT = 16, padB = 18;
     const plotW = W - padL - padR, plotH = H - padT - padB;
     const st = m.stations;
-    const maxCcl = Math.max(0.01, ...st.map((s) => Math.abs(s.cCl)));
+    const baseMax = baseline && baseline.stations ? Math.max(...baseline.stations.map((s) => Math.abs(s.cCl))) : 0;
+    const maxCcl = Math.max(0.01, baseMax, ...st.map((s) => Math.abs(s.cCl)));
 
     ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 1;
@@ -126,10 +145,10 @@ export function drawCharts2D(p, m, customData, canvasAirfoil, canvasPolar, canva
     ctx.lineTo(W - padR, H - padB);
     ctx.stroke();
 
-    // Garis Eliptikal Ideal (putus-putus kelabu)
+    // Eliptikal Ideal
     ctx.strokeStyle = '#94a3b8';
     ctx.setLineDash([3, 3]);
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
     const rootVal = Math.max(0.001, st[0].cCl);
     for (let i = 0; i <= 20; i++) {
@@ -143,7 +162,23 @@ export function drawCharts2D(p, m, customData, canvasAirfoil, canvasPolar, canva
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Taburan Sebenar (Biru)
+    // Rujukan A (jika dikunci)
+    if (baseline && baseline.stations) {
+      ctx.strokeStyle = '#9333ea';
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      baseline.stations.forEach((s, i) => {
+        const px = padL + s.u * plotW;
+        const py = H - padB - (Math.max(0, s.cCl) / maxCcl) * plotH;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Taburan Semasa B
     ctx.strokeStyle = '#2563eb';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -157,9 +192,13 @@ export function drawCharts2D(p, m, customData, canvasAirfoil, canvasPolar, canva
 
     ctx.font = 'bold 9px Inter, sans-serif';
     ctx.fillStyle = '#2563eb';
-    ctx.fillText('— Taburan c·CL', padL + 2, 11);
+    ctx.fillText('— c·CL', padL + 2, 11);
+    if (baseline) {
+      ctx.fillStyle = '#9333ea';
+      ctx.fillText('-- Rujukan A', padL + 44, 11);
+    }
     ctx.fillStyle = '#64748b';
-    ctx.fillText('-- Eliptikal', W - 58, 11);
+    ctx.fillText('-- Eliptikal', W - 56, 11);
     ctx.fillText('Pangkal (0%)', padL, H - 4);
     ctx.fillText('Hujung (100%)', W - 66, H - 4);
   }
