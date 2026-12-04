@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ms" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Panduan Teori: Prandtl Lifting-Line Theory &amp; Terowong Angin</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+    onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+    body { margin: 0; font-family: Inter, system-ui, sans-serif; background: #f8fafc; color: #1e293b; line-height: 1.68; }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 36px 24px 72px; }
+    .hero { background: linear-gradient(135deg, #0f172a, #1d4ed8); color: #fff; border-radius: 16px; padding: 28px 32px; margin-bottom: 32px; }
+    .hero h1 { margin: 0 0 8px; font-size: 25px; }
+    .hero p { margin: 0; color: #dbeafe; font-size: 14.5px; }
+    h2 { font-size: 19px; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 6px; margin-top: 32px; }
+    .eq { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 18px; margin: 14px 0; overflow-x: auto; }
+    .note { background: #eff6ff; border-left: 4px solid #2563eb; padding: 14px 16px; border-radius: 8px; margin: 16px 0; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <h1>Panduan Teknikal: Prandtl Lifting-Line Theory (LLT) &amp; Ujian Terowong Angin</h1>
+      <p>Rujukan teori aerodinamik sayap terhingga (finite wing), seretan aruhan, kecekapan Oswald, dan pengesahan CFD/makmal.</p>
+    </div>
+
+    <h2>1. Sayap 2D vs. Sayap 3D Terhingga</h2>
+    <p>Pada sayap 3D sebenar, perbezaan tekanan tinggi di bawah sayap dan tekanan rendah di atas sayap menyebabkan udara melencong di hujung sayap membentuk <strong>pusaran hujung (tip vortex)</strong>. Pusaran ini mencipta aliran ke bawah (<em>downwash</em>) yang menurunkan sudut serangan efektif:</p>
+    <div class="eq">$$\alpha_{\text{eff}}(y) = \alpha_{\text{geom}}(y) - \alpha_i(y)$$</div>
+
+    <h2>2. Seretan Aruhan &amp; Kecekapan Oswald ($e$)</h2>
+    <p>Akibat <em>downwash</em>, vektor daya angkat condong ke belakang dan menjana <strong>Seretan Aruhan ($C_{Di}$)</strong>:</p>
+    <div class="eq">$$C_{Di} = \frac{C_L^2}{\pi \cdot AR \cdot e}$$</div>
+    <p>Taburan angkatan <strong>eliptikal</strong> menghasilkan $e = 1.0$ (seretan aruhan paling minimum). Meningkatkan Nisbah Aspek ($AR = b^2/S$) atau melaras <em>Taper Ratio</em> sekitar $0.45 - 0.65$ membantu mendekati kecekapan eliptikal.</p>
+
+    <h2>3. Peranan Washout &amp; Keselamatan Tip Stall</h2>
+    <p><strong>Washout</strong> ialah piuhan geometri di mana hujung sayap mempunyai sudut serangan lebih rendah berbanding pangkal. Ini memastikan pangkal sayap mengalami <em>stall</em> terlebih dahulu supaya kawalan aileron di hujung sayap kekal berfungsi.</p>
+
+    <div class="note">
+      <strong>Nota Pengesahan Makmal:</strong> Perbezaan 5%–15% antara ramalan LLT dan keputusan CFD 3D atau terowong angin adalah normal kerana LLT mengandaikan aliran tak termampat, tanpa gangguan dinding terowong (<em>wall blockage</em>), dan mengabaikan pemisahan aliran 3D pada sudut sapuan tinggi.
+    </div>
+  </div>
+</body>
+</html>

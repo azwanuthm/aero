@@ -1,80 +1,259 @@
 <!DOCTYPE html>
 <html lang="ms">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Konfigurator Bilah Turbin 3D</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <style>
-        body { margin: 0; overflow: hidden; font-family: sans-serif; }
-        #canvas-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; }
-        .panel-scroll::-webkit-scrollbar { width: 6px; }
-        .panel-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Studio CAD Sayap &amp; Aerofoil (Lifting-Line Theory)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { margin: 0; overflow: hidden; font-family: Inter, system-ui, sans-serif; }
+    #canvasWrap { position: fixed; inset: 0; }
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 99px; }
+  </style>
 </head>
-<body class="bg-gray-100 text-gray-800">
+<body class="bg-slate-50 text-slate-800 select-none">
 
-    <div class="absolute top-4 left-4 bg-white p-6 rounded-lg shadow-lg w-80 z-10 max-h-[95vh] overflow-y-auto panel-scroll">
-        <h1 class="text-xl font-bold mb-4 text-blue-600 border-b pb-2">Parameter Turbin</h1>
+  <!-- Kanvas 3D Skrin Penuh -->
+  <div id="canvasWrap"></div>
 
-        <div class="mb-4">
-            <h2 class="text-sm font-semibold text-gray-700 mb-2">Dimensi (mm) & Skala</h2>
-            <label class="block text-xs mb-1">Panjang Rentang (Span): <span id="valSpan">150</span></label>
-            <input type="range" id="inpSpan" min="50" max="300" value="150" class="w-full mb-2">
-            
-            <label class="block text-xs mb-1">Perentas Pangkal (Root Chord): <span id="valRoot">40</span></label>
-            <input type="range" id="inpRoot" min="20" max="100" value="40" class="w-full mb-2">
+  <!-- Bar Kamera & Pemeriksaan Atas Tengah -->
+  <div class="fixed top-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 rounded-full bg-white/92 px-2.5 py-1.5 shadow-lg backdrop-blur-md border border-slate-200/90">
+    <button data-view="iso" class="view-btn rounded-full px-3 py-1 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700">Isometrik</button>
+    <button data-view="front" class="view-btn rounded-full px-3 py-1 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700">Depan</button>
+    <button data-view="side" class="view-btn rounded-full px-3 py-1 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700">Sisi</button>
+    <button data-view="top" class="view-btn rounded-full px-3 py-1 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700">Atas</button>
+    <span class="h-4 w-px bg-slate-200 mx-1"></span>
+    <label class="flex items-center gap-1.5 px-2 text-xs font-bold text-slate-700 cursor-pointer">
+      <input id="chkSectionCut" type="checkbox" class="accent-blue-600" /> Keratan
+    </label>
+    <a href="./panduan.html" target="_blank" class="ml-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100">Panduan LLT ↗</a>
+  </div>
 
-            <label class="block text-xs mb-1">Nisbah Tirus (Taper Ratio): <span id="valTaper">0.5</span></label>
-            <input type="range" id="inpTaper" min="0.1" max="1.0" step="0.05" value="0.5" class="w-full">
-        </div>
-
-        <div class="mb-4">
-            <h2 class="text-sm font-semibold text-gray-700 mb-2">Aerodinamik (Darjah)</h2>
-            <label class="block text-xs mb-1">Sudut Piuh (Twist Angle): <span id="valTwist">15</span></label>
-            <input type="range" id="inpTwist" min="-15" max="45" value="15" class="w-full mb-2">
-
-            <label class="block text-xs mb-1">Sudut Sapuan (Sweep Angle): <span id="valSweep">0</span></label>
-            <input type="range" id="inpSweep" min="-20" max="45" value="0" class="w-full">
-        </div>
-
-        <div class="mb-4">
-            <h2 class="text-sm font-semibold text-gray-700 mb-2">Profil Aerodinamik (NACA)</h2>
-            <select id="inpNACA" class="w-full p-2 border border-gray-300 rounded text-sm bg-gray-50 focus:ring-blue-500 focus:border-blue-500">
-                <option value="0012">NACA 0012 (Simetri - Asas)</option>
-                <option value="2412">NACA 2412 (Lengkung - Kegunaan Am)</option>
-                <option value="4412" selected>NACA 4412 (Lengkung - Daya Angkat Tinggi)</option>
-                <option value="6412">NACA 6412 (Lengkung - Agresif)</option>
-            </select>
-        </div>
-        
-        <div class="mb-6 border-t pt-4">
-            <h2 class="text-sm font-semibold text-gray-700 mb-2">Muat Naik Koordinat (.dat / .txt)</h2>
-            <input type="file" id="inpFile" accept=".dat,.txt" class="w-full text-xs text-gray-500 file:mr-3 file:py-2 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"/>
-        </div>
-        
-        <!-- Butang Tindakan -->
-        <div class="flex flex-col gap-2 border-t pt-4">
-            <button id="btnExportSTL" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded text-sm transition shadow-sm">
-                Muat Turun Fail STL
-            </button>
-            <button id="btnReset" class="w-full bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold py-2 px-4 rounded text-sm transition shadow-sm">
-                Tetapkan Semula
-            </button>
-        </div>
+  <!-- Panel Kawalan Kiri -->
+  <aside class="fixed top-3 left-3 bottom-3 z-20 w-[332px] overflow-y-auto rounded-2xl bg-white/92 p-4 shadow-lg backdrop-blur-md border border-slate-200/90 flex flex-col gap-3">
+    <div>
+      <div class="flex items-center justify-between">
+        <span class="inline-block rounded-full bg-blue-100 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-blue-700">Sayap Statik • Prandtl LLT</span>
+        <span id="wingCodeBadge" class="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-bold text-white">NACA 0012</span>
+      </div>
+      <h1 class="mt-1 text-lg font-extrabold text-slate-900 leading-tight">Studio CAD Sayap &amp; Aerofoil</h1>
+      <p class="text-[11px] text-slate-500">Ujian terowong angin, Lifting-Line 20-stesen &amp; eksport .STEP/.STL.</p>
     </div>
 
-    <div id="canvas-container"></div>
+    <!-- Penukar Workspace (2 Tab) -->
+    <div class="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200">
+      <button id="tabWing" class="rounded-lg bg-white py-1.5 text-xs font-extrabold text-blue-700 shadow-sm">1. Geometri Sayap</button>
+      <button id="tabMount" class="rounded-lg py-1.5 text-xs font-bold text-slate-600 hover:text-slate-900">2. Terowong &amp; CFD</button>
+    </div>
 
-    <script type="importmap">
-        {
-            "imports": {
-                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-            }
-        }
-    </script>
-    <script type="module" src="./app.js"></script>
+    <!-- WORKSPACE 1: SAYAP & ALIRAN -->
+    <div id="wsWing" class="flex flex-col gap-3">
+      <!-- Pratetap Industri & Makmal -->
+      <div class="rounded-xl bg-slate-50 p-2.5 border border-slate-200">
+        <div class="text-xs font-bold text-slate-700 mb-1.5">1. Pratetap Rujukan Makmal</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button data-preset="wt0012" class="preset-btn rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-bold text-slate-700">Terowong (0012)</button>
+          <button data-preset="cessna2412" class="preset-btn rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-bold text-slate-700">Cessna (2412)</button>
+          <button data-preset="stol4412" class="preset-btn rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-bold text-slate-700">High-Lift (4412)</button>
+          <button data-preset="uavGlider" class="preset-btn rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-bold text-slate-700">Glider (Clark Y)</button>
+        </div>
+        <div class="mt-2 rounded-lg bg-white border border-blue-200/80 p-2 space-y-0.5">
+          <div class="flex items-center justify-between gap-1">
+            <span id="presetTitle" class="text-[11px] font-extrabold text-blue-900"></span>
+            <span id="presetCat" class="rounded bg-blue-100 px-1.5 py-0.5 text-[9.5px] font-bold text-blue-700"></span>
+          </div>
+          <p id="presetNote" class="text-[10.5px] text-slate-600 leading-snug"></p>
+        </div>
+      </div>
 
+      <!-- Profil Aerofoil & Muat Naik .dat -->
+      <div class="rounded-xl bg-blue-50/60 p-2.5 border border-blue-200/80 space-y-2">
+        <div class="text-xs font-bold text-blue-900">2. Profil Aerofoil (NACA / .dat Selig)</div>
+        <select id="selAirfoil" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold">
+          <option value="0012">NACA 0012 (Simetri - Makmal Asas)</option>
+          <option value="2412">NACA 2412 (Kegunaan Am)</option>
+          <option value="4412">NACA 4412 (Daya Angkat Tinggi)</option>
+          <option value="6412">NACA 6412 (Kamber Agresif)</option>
+          <option value="clarkY">Clark Y (Standard UAV / Makmal)</option>
+        </select>
+        <div>
+          <label class="block text-[10.5px] font-semibold text-slate-600 mb-1">Muat Naik Koordinat (.dat Format Selig):</label>
+          <input id="inpFile" type="file" accept=".dat,.txt" class="w-full text-[11px] text-slate-600 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer" />
+          <div id="customFileBadge" class="hidden mt-1 text-[10px] font-bold text-emerald-700"></div>
+        </div>
+      </div>
+
+      <!-- Geometri Sayap 3D -->
+      <details open class="rounded-xl border border-slate-200 p-2.5">
+        <summary class="cursor-pointer text-xs font-bold text-slate-800">3. Geometri Sayap 3D (mm &amp; Darjah)</summary>
+        <div class="mt-2 space-y-2">
+          <div>
+            <div class="flex justify-between text-[11px]"><span>Rentang Penuh (Span):</span><strong id="valSpan">240 mm</strong></div>
+            <input id="inpSpan" type="range" min="100" max="500" step="10" value="240" class="w-full accent-blue-600" />
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px]"><span>Kord Pangkal (Root Chord):</span><strong id="valChord">80 mm</strong></div>
+            <input id="inpChord" type="range" min="40" max="150" step="5" value="80" class="w-full accent-blue-600" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <div class="flex justify-between text-[10.5px]"><span>Nisbah Tirus:</span><strong id="valTaper">1.00</strong></div>
+              <input id="inpTaper" type="range" min="0.30" max="1.00" step="0.05" value="1.00" class="w-full accent-blue-600" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[10.5px]"><span>Washout:</span><strong id="valWashout">0.0°</strong></div>
+              <input id="inpWashout" type="range" min="-2" max="8" step="0.5" value="0" class="w-full accent-blue-600" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[10.5px]"><span>Sapuan (Sweep):</span><strong id="valSweep">0.0°</strong></div>
+              <input id="inpSweep" type="range" min="-10" max="30" step="1" value="0" class="w-full accent-blue-600" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[10.5px]"><span>Dihedral:</span><strong id="valDihedral">0.0°</strong></div>
+              <input id="inpDihedral" type="range" min="-4" max="10" step="0.5" value="0" class="w-full accent-blue-600" />
+            </div>
+          </div>
+          <div>
+            <div class="flex justify-between text-[10.5px]"><span>Min. Pinggir Belakang (3D Print TE):</span><strong id="valTE">0.60 mm</strong></div>
+            <input id="inpTE" type="range" min="0.35" max="1.20" step="0.05" value="0.60" class="w-full accent-blue-600" />
+          </div>
+        </div>
+      </details>
+
+      <!-- Titik Operasi Terowong Angin -->
+      <details open class="rounded-xl border border-slate-200 p-2.5">
+        <summary class="cursor-pointer text-xs font-bold text-slate-800">4. Keadaan Aliran Terowong Angin</summary>
+        <div class="mt-2 space-y-2">
+          <div>
+            <div class="flex justify-between text-[11px]"><span>Halaju Aliran Udara (V∞):</span><strong id="valSpeed">22.0 m/s</strong></div>
+            <input id="inpSpeed" type="range" min="5" max="60" step="1" value="22" class="w-full accent-emerald-600" />
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px]"><span>Sudut Serangan (α):</span><strong id="valAlpha">6.0°</strong></div>
+            <input id="inpAlpha" type="range" min="-4" max="18" step="0.5" value="6.0" class="w-full accent-emerald-600" />
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px]"><span>Altitud / Ketumpatan:</span><strong id="valAlt">0 m</strong></div>
+            <input id="inpAlt" type="range" min="0" max="3000" step="100" value="0" class="w-full accent-emerald-600" />
+          </div>
+        </div>
+      </details>
+
+      <!-- Kotak Diagnostik -->
+      <div id="diagBox" class="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[10.5px] leading-snug space-y-1"></div>
+
+      <!-- Paparan Visual -->
+      <div class="space-y-1 text-[11px] font-medium text-slate-700 px-1">
+        <label class="flex items-center gap-2 cursor-pointer"><input id="chkRibs" type="checkbox" checked class="accent-blue-600" /> Papar Keratan Bilah (Ribs)</label>
+        <label class="flex items-center gap-2 cursor-pointer"><input id="chkVectors" type="checkbox" checked class="accent-blue-600" /> Vektor Aliran (Biru), Lift (Hijau), Drag (Merah)</label>
+      </div>
+
+      <!-- Eksport CAD & Laporan -->
+      <div class="pt-2 border-t border-slate-200 space-y-1.5">
+        <div class="text-[11px] font-bold text-slate-800">Eksport Pepejal SolidWorks (.STEP) &amp; Laporan</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="btnStepWing" class="rounded-lg bg-blue-600 py-1.5 text-[11px] font-bold text-white hover:bg-blue-700 disabled:opacity-50">STEP: Sayap</button>
+          <button id="btnStepMount" class="rounded-lg bg-indigo-600 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 disabled:opacity-50">STEP: Sayap+Mount</button>
+        </div>
+        <button id="btnStepCFD" class="w-full rounded-lg bg-violet-600 py-1.5 text-[11px] font-bold text-white hover:bg-violet-700 disabled:opacity-50">STEP: Multi-Body CFD (Sayap + Domain)</button>
+        <div id="cadStatus" class="hidden rounded-lg bg-indigo-50 px-2 py-1 text-center text-[10.5px] font-semibold text-indigo-700"></div>
+        <button id="btnReportHTML" class="w-full rounded-lg bg-sky-600 py-2 text-[11px] font-extrabold text-white hover:bg-sky-700 shadow-sm">Laporan Pengiraan &amp; Panduan CFD (.html)</button>
+        <button id="btnParamModal" class="w-full rounded-lg bg-emerald-600 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700">Ringkasan Parameter (.txt)</button>
+        <details class="text-[11px] text-slate-600">
+          <summary class="cursor-pointer font-semibold hover:text-slate-900">Eksport Mesh Cetakan 3D (.STL)</summary>
+          <div class="mt-1.5 grid grid-cols-2 gap-1.5">
+            <button id="btnStlWing" class="rounded-md border border-slate-300 bg-white py-1 text-[10.5px] font-bold hover:bg-slate-50">STL: Sayap</button>
+            <button id="btnStlAll" class="rounded-md border border-slate-300 bg-white py-1 text-[10.5px] font-bold hover:bg-slate-50">STL: Sayap+Mount</button>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <!-- WORKSPACE 2: TEROWONG ANGIN & CFD -->
+    <div id="wsMount" class="hidden flex-col gap-3">
+      <div class="rounded-xl bg-blue-50/70 p-2.5 border border-blue-200/80 space-y-1.5">
+        <div class="text-xs font-bold text-blue-900">Dimensi Segerak (Auto-Sync)</div>
+        <div class="grid grid-cols-2 gap-1.5 text-[11px] font-mono bg-white rounded-lg p-2 border border-blue-100">
+          <div>Span: <strong id="syncSpan">240 mm</strong></div>
+          <div>Root: <strong id="syncChord">80 mm</strong></div>
+          <div>AR: <strong id="syncAR">3.00</strong></div>
+          <div>V∞: <strong id="syncSpeed">22 m/s</strong></div>
+        </div>
+      </div>
+
+      <div class="rounded-xl border border-slate-200 p-2.5 space-y-2">
+        <label class="flex items-center gap-2 text-xs font-extrabold text-blue-800 cursor-pointer">
+          <input id="chkEnableMount" type="checkbox" checked class="accent-blue-600" /> Aktifkan Penyesuai Terowong Angin
+        </label>
+        <div>
+          <label class="text-[10.5px] font-semibold text-slate-600">Jenis Pemasangan Makmal</label>
+          <select id="selMountType" class="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-bold">
+            <option value="sting" selected>Sting Mount (Batang Neraca)</option>
+            <option value="base">Base Plate (Tapak Mendatar)</option>
+          </select>
+        </div>
+        <div>
+          <div class="flex justify-between text-[11px]"><span>Diameter Sting:</span><strong id="valStingD">8.0 mm</strong></div>
+          <input id="inpStingD" type="range" min="4" max="16" step="0.5" value="8" class="w-full accent-blue-600" />
+        </div>
+        <div>
+          <div class="flex justify-between text-[11px]"><span>Panjang Sting:</span><strong id="valStingL">60 mm</strong></div>
+          <input id="inpStingL" type="range" min="30" max="100" step="5" value="60" class="w-full accent-blue-600" />
+        </div>
+        <div>
+          <div class="flex justify-between text-[11px]"><span>Tebal Base Plate:</span><strong id="valBaseT">6.0 mm</strong></div>
+          <input id="inpBaseT" type="range" min="3" max="12" step="0.5" value="6" class="w-full accent-blue-600" />
+        </div>
+      </div>
+
+      <div class="space-y-1 text-[11px] font-medium text-slate-700 px-1">
+        <label class="flex items-center gap-2 cursor-pointer"><input id="chkCfdDomain" type="checkbox" class="accent-blue-600" /> Papar Kotak Domain Aliran CFD</label>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Panel Kanan Atas: 3 Graf 2D -->
+  <aside class="fixed top-3 right-3 z-20 w-[285px] rounded-2xl bg-white/92 p-3 shadow-lg backdrop-blur-md border border-slate-200/90 space-y-2">
+    <div class="flex items-center justify-between gap-2">
+      <div class="text-xs font-extrabold text-slate-800">Analisis 2D &amp; Polar</div>
+      <span id="stationBadge" class="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">Re=0k</span>
+    </div>
+    <canvas id="canvasAirfoil" width="260" height="78" class="w-full rounded-xl border border-slate-200 bg-slate-50"></canvas>
+    <canvas id="canvasPolar" width="260" height="88" class="w-full rounded-xl border border-slate-200 bg-slate-50"></canvas>
+    <canvas id="canvasSpan" width="260" height="86" class="w-full rounded-xl border border-slate-200 bg-slate-50"></canvas>
+  </aside>
+
+  <!-- Panel Kanan Bawah: Metrik LLT -->
+  <aside class="fixed bottom-3 right-3 z-20 w-[285px] rounded-2xl bg-slate-900/95 p-3.5 text-slate-100 shadow-xl backdrop-blur border border-slate-700 font-mono text-[11px] space-y-1">
+    <div class="flex items-center justify-between border-b border-slate-700 pb-1.5 mb-1 font-sans">
+      <span class="font-bold text-xs text-white">Metrik Prandtl LLT (20-Stesen)</span>
+      <span id="badgeFlowState" class="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[9.5px] font-bold text-emerald-300">LANCAR</span>
+    </div>
+    <div class="flex justify-between"><span class="text-slate-400">Daya Angkat (Lift)</span><span id="outLift" class="text-emerald-300 font-bold">0.00 N</span></div>
+    <div class="flex justify-between"><span class="text-slate-400">Daya Seretan (Drag)</span><span id="outDrag" class="text-rose-300 font-bold">0.00 N</span></div>
+    <div class="flex justify-between"><span class="text-slate-400">Pekali CL / CD</span><span id="outCLCD" class="text-sky-300 font-bold">0.00 / 0.000</span></div>
+    <div class="flex justify-between"><span class="text-slate-400">CD0 (Profil) / CDi (Aruhan)</span><span id="outCDsplit" class="text-slate-200">0.000 / 0.000</span></div>
+    <div class="flex justify-between"><span class="text-slate-400">Nisbah Kecekapan (L/D)</span><span id="outLD" class="text-amber-300 font-bold">0.0</span></div>
+    <div class="flex justify-between"><span class="text-slate-400">Oswald (e) / Aspect Ratio</span><span id="outEAR" class="text-cyan-300 font-bold">0.00 / 0.0</span></div>
+    <div class="flex justify-between"><span class="text-slate-400">Reynolds (MAC)</span><span id="outRe" class="text-slate-200 font-bold">0</span></div>
+  </aside>
+
+  <!-- Modal Ringkasan Parameter -->
+  <div id="paramModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+    <div class="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-2xl">
+      <div class="flex items-center justify-between border-b pb-3">
+        <h2 class="text-base font-extrabold text-slate-900">Rekod Parameter Sayap &amp; Panduan CFD</h2>
+        <button id="btnCloseModal" class="rounded-lg px-2 py-1 text-xs font-bold text-slate-500 hover:bg-slate-100">Tutup ✕</button>
+      </div>
+      <pre id="paramContent" class="mt-3 max-h-[60vh] overflow-y-auto rounded-xl bg-slate-900 p-4 text-xs text-slate-100 font-mono whitespace-pre-wrap"></pre>
+      <div class="mt-3 flex justify-end gap-2">
+        <button id="btnCopyParam" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">Salin Teks</button>
+        <button id="btnDownloadParam" class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700">Muat Turun (.txt)</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/main.js"></script>
 </body>
 </html>

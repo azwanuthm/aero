@@ -1,0 +1,305 @@
+// Konduktor Utama: Studio CAD Sayap & Aerofoil (Prandtl LLT + Eksport .STEP/.STL + Muat Naik .dat)
+import * as THREE from 'three';
+import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js';
+
+import { PRESETS } from './presets.js';
+import { solveLLT, enforceConstraints, parseSeligDat } from './wingMath.js';
+import { createViewer } from './viewer3D.js';
+import { rebuildWing3D } from './wingBuilder.js';
+import { rebuildMount3D } from './mountBuilder.js';
+import { drawCharts2D } from './charts2D.js';
+import { buildReportText, downloadHTMLReport } from './paramExporter.js';
+
+const $ = (id) => document.getElementById(id);
+const viewer = createViewer($('canvasWrap'));
+
+let activeWorkspace = 'wing';
+let customAirfoilData = null;
+let lastState = null;
+
+function readState() {
+  const rawP = {
+    airfoilType: $('selAirfoil').value,
+    spanMm: Number($('inpSpan').value),
+    rootChordMm: Number($('inpChord').value),
+    taperRatio: Number($('inpTaper').value),
+    washoutDeg: Number($('inpWashout').value),
+    sweepDeg: Number($('inpSweep').value),
+    dihedralDeg: Number($('inpDihedral').value),
+    teMinMm: Number($('inpTE').value),
+    airSpeed: Number($('inpSpeed').value),
+    alphaDeg: Number($('inpAlpha').value),
+    altitudeM: Number($('inpAlt').value)
+  };
+  const rawM = {
+    enableMount: $('chkEnableMount').checked,
+    mountType: $('selMountType').value,
+    stingDiamMm: Number($('inpStingD').value),
+    stingLenMm: Number($('inpStingL').value),
+    baseThickMm: Number($('inpBaseT').value),
+    showCfdDomain: $('chkCfdDomain').checked
+  };
+  return enforceConstraints(rawP, rawM);
+}
+
+function syncLabels(p, mount, m) {
+  $('wingCodeBadge').textContent = customAirfoilData ? 'CUSTOM .DAT' : `NACA ${p.airfoilType.toUpperCase()}`;
+  $('valSpan').textContent = `${p.spanMm} mm`;
+  $('valChord').textContent = `${p.rootChordMm} mm`;
+  $('valTaper').textContent = p.taperRatio.toFixed(2);
+  $('valWashout').textContent = `${p.washoutDeg.toFixed(1)}°`;
+  $('valSweep').textContent = `${p.sweepDeg.toFixed(1)}°`;
+  $('valDihedral').textContent = `${p.dihedralDeg.toFixed(1)}°`;
+  $('valTE').textContent = `${p.teMinMm.toFixed(2)} mm`;
+  $('valSpeed').textContent = `${p.airSpeed.toFixed(1)} m/s`;
+  $('valAlpha').textContent = `${p.alphaDeg.toFixed(1)}°`;
+  $('valAlt').textContent = `${p.altitudeM} m`;
+
+  $('valStingD').textContent = `${mount.stingDiamMm.toFixed(1)} mm`;
+  $('valStingL').textContent = `${mount.stingLenMm.toFixed(0)} mm`;
+  $('valBaseT').textContent = `${mount.baseThickMm.toFixed(1)} mm`;
+
+  $('syncSpan').textContent = `${p.spanMm} mm`;
+  $('syncChord').textContent = `${p.rootChordMm} mm`;
+  $('syncAR').textContent = m.AR.toFixed(2);
+  $('syncSpeed').textContent = `${p.airSpeed.toFixed(0)} m/s`;
+}
+
+function renderDiagnostics(diags) {
+  const box = $('diagBox');
+  if (!diags || diags.length === 0) {
+    box.className = 'rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[10.5px] leading-snug text-emerald-800 font-semibold';
+    box.innerHTML = '✓ Reka Bentuk Seimbang (Aliran Lancar &amp; Sedia Ujian)';
+    return;
+  }
+  const hasErr = diags.some((item) => item.level === 'error');
+  box.className = hasErr
+    ? 'rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-[10.5px] leading-snug text-rose-800 space-y-1'
+    : 'rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[10.5px] leading-snug text-amber-800 space-y-1';
+  box.innerHTML = diags.slice(0, 3).map((item) => `<div class="font-semibold">${item.level === 'error' ? '⛔' : '⚠'} ${item.text}</div>`).join('');
+}
+
+function updateAll() {
+  const { p, m: mount } = readState();
+  const res = solveLLT(p, customAirfoilData);
+  lastState = { p, mount, m: res };
+
+  syncLabels(p, mount, res);
+  renderDiagnostics(res.diagnostics);
+
+  const badge = $('badgeFlowState');
+  if (res.stalledCount >= 3) {
+    badge.textContent = 'STALL';
+    badge.className = 'rounded-full bg-rose-500/20 px-2 py-0.5 text-[9.5px] font-bold text-rose-300';
+  } else {
+    badge.textContent = 'LANCAR';
+    badge.className = 'rounded-full bg-emerald-500/20 px-2 py-0.5 text-[9.5px] font-bold text-emerald-300';
+  }
+
+  $('outLift').textContent = `${res.liftN.toFixed(2)} N (${res.liftGf.toFixed(0)} gf)`;
+  $('outDrag').textContent = `${res.dragN.toFixed(2)} N`;
+  $('outCLCD').textContent = `${res.CL.toFixed(3)} / ${res.CD.toFixed(4)}`;
+  $('outCDsplit').textContent = `${res.CD0.toFixed(4)} / ${res.CDi.toFixed(4)}`;
+  $('outLD').textContent = res.LD.toFixed(1);
+  $('outEAR').textContent = `${res.oswaldE.toFixed(3)} / ${res.AR.toFixed(2)}`;
+  $('outRe').textContent = Math.round(res.reMAC).toLocaleString();
+
+  rebuildWing3D(p, res, customAirfoilData, viewer, {
+    showRibs: $('chkRibs').checked,
+    showVectors: $('chkVectors').checked
+  });
+
+  rebuildMount3D(p, mount, viewer, {
+    visible: mount.enableMount || activeWorkspace === 'mount'
+  });
+
+  drawCharts2D(p, res, customAirfoilData, $('canvasAirfoil'), $('canvasPolar'), $('canvasSpan'), $('stationBadge'));
+}
+
+// Penukar Workspace
+function switchWorkspace(ws) {
+  activeWorkspace = ws;
+  const isWing = ws === 'wing';
+  $('wsWing').classList.toggle('hidden', !isWing);
+  $('wsMount').classList.toggle('hidden', isWing);
+  $('wsMount').classList.toggle('flex', !isWing);
+  $('tabWing').className = isWing ? 'rounded-lg bg-white py-1.5 text-xs font-extrabold text-blue-700 shadow-sm' : 'rounded-lg py-1.5 text-xs font-bold text-slate-600';
+  $('tabMount').className = !isWing ? 'rounded-lg bg-white py-1.5 text-xs font-extrabold text-blue-700 shadow-sm' : 'rounded-lg py-1.5 text-xs font-bold text-slate-600';
+  updateAll();
+}
+$('tabWing').addEventListener('click', () => switchWorkspace('wing'));
+$('tabMount').addEventListener('click', () => switchWorkspace('mount'));
+
+// Pratetap
+function applyPreset(key) {
+  const pr = PRESETS[key];
+  if (!pr) return;
+  customAirfoilData = null;
+  $('inpFile').value = '';
+  $('customFileBadge').classList.add('hidden');
+
+  $('presetTitle').textContent = pr.title;
+  $('presetCat').textContent = pr.category;
+  $('presetNote').textContent = pr.note;
+
+  document.querySelectorAll('.preset-btn').forEach((btn) => {
+    const active = btn.dataset.preset === key;
+    btn.className = active
+      ? 'preset-btn rounded-lg border border-blue-500 bg-blue-600 px-2 py-1.5 text-[11px] font-bold text-white shadow-sm'
+      : 'preset-btn rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-bold text-slate-700 hover:border-blue-400 hover:bg-blue-50';
+  });
+
+  const v = pr.values;
+  $('selAirfoil').value = v.airfoilType;
+  $('inpSpan').value = v.spanMm;
+  $('inpChord').value = v.rootChordMm;
+  $('inpTaper').value = v.taperRatio;
+  $('inpWashout').value = v.washoutDeg;
+  $('inpSweep').value = v.sweepDeg;
+  $('inpDihedral').value = v.dihedralDeg;
+  $('inpTE').value = v.teMinMm;
+  $('inpSpeed').value = v.airSpeed;
+  $('inpAlpha').value = v.alphaDeg;
+  $('inpAlt').value = v.altitudeM;
+
+  const mt = pr.mount;
+  $('chkEnableMount').checked = mt.enableMount;
+  $('selMountType').value = mt.mountType;
+  $('inpStingD').value = mt.stingDiamMm;
+  $('inpStingL').value = mt.stingLenMm;
+  $('inpBaseT').value = mt.baseThickMm;
+  $('chkCfdDomain').checked = mt.showCfdDomain;
+
+  updateAll();
+  viewer.setCameraView('iso', v.spanMm);
+}
+
+document.querySelectorAll('.preset-btn').forEach((btn) => btn.addEventListener('click', () => applyPreset(btn.dataset.preset)));
+document.querySelectorAll('.view-btn').forEach((btn) => btn.addEventListener('click', () => viewer.setCameraView(btn.dataset.view, Number($('inpSpan').value))));
+$('chkSectionCut').addEventListener('change', (e) => viewer.setSectionCut(e.target.checked));
+
+// Muat Naik Fail .dat (Selig)
+$('inpFile').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const parsed = parseSeligDat(ev.target.result, file.name);
+    if (!parsed) {
+      alert('Fail .dat tidak sah. Sila pastikan ia berformat Selig (koordinat X Y berterusan).');
+      return;
+    }
+    customAirfoilData = parsed;
+    $('customFileBadge').textContent = `✓ Aktif: ${parsed.name} (${parsed.points.length} titik)`;
+    $('customFileBadge').classList.remove('hidden');
+    updateAll();
+  };
+  reader.readAsText(file);
+});
+
+$('selAirfoil').addEventListener('change', () => {
+  customAirfoilData = null;
+  $('inpFile').value = '';
+  $('customFileBadge').classList.add('hidden');
+  updateAll();
+});
+
+// Eksport Fail & Web Worker STEP
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+let cadWorker = null;
+function setStepBusy(busy, msg = '') {
+  ['btnStepWing', 'btnStepMount', 'btnStepCFD'].forEach((id) => ($(id).disabled = busy));
+  $('cadStatus').textContent = msg;
+  $('cadStatus').classList.toggle('hidden', !msg);
+}
+
+function requestSTEP(mode, prefix) {
+  if (!cadWorker) {
+    cadWorker = new Worker(new URL('./cad.worker.js', import.meta.url), { type: 'module' });
+  }
+  const { p, m: mount } = readState();
+  setStepBusy(true, 'Memulakan enjin OpenCascade...');
+  cadWorker.onmessage = (e) => {
+    const { type, message, buffer } = e.data;
+    if (type === 'progress') setStepBusy(true, message);
+    else if (type === 'done') {
+      downloadBlob(new Blob([buffer], { type: 'application/step' }), `${prefix}_${p.airfoilType}.step`);
+      setStepBusy(false);
+    } else if (type === 'error') {
+      alert('Ralat menjana STEP: ' + message);
+      setStepBusy(false);
+    }
+  };
+  cadWorker.postMessage({ mode, params: p, mountParams: mount, customData: customAirfoilData });
+}
+
+$('btnStepWing').addEventListener('click', () => requestSTEP('wing', 'Sayap'));
+$('btnStepMount').addEventListener('click', () => requestSTEP('wing_mount', 'Sayap_Mount'));
+$('btnStepCFD').addEventListener('click', () => requestSTEP('cfd_assembly', 'CFD_MultiBody_Sayap'));
+
+$('btnStlWing').addEventListener('click', () => {
+  viewer.wingGroup.updateMatrixWorld(true);
+  const bin = new STLExporter().parse(viewer.wingGroup, { binary: true });
+  downloadBlob(new Blob([bin], { type: 'model/stl' }), `Sayap_${$('selAirfoil').value}.stl`);
+});
+$('btnStlAll').addEventListener('click', () => {
+  const grp = new THREE.Group();
+  grp.add(viewer.wingGroup.clone(), viewer.mountGroup.clone());
+  grp.updateMatrixWorld(true);
+  const bin = new STLExporter().parse(grp, { binary: true });
+  downloadBlob(new Blob([bin], { type: 'model/stl' }), `Sayap_Mount_${$('selAirfoil').value}.stl`);
+});
+
+$('btnReportHTML').addEventListener('click', () => {
+  if (lastState) downloadHTMLReport(lastState.p, lastState.mount, lastState.m, customAirfoilData);
+});
+
+$('btnParamModal').addEventListener('click', () => {
+  if (!lastState) return;
+  $('paramContent').textContent = buildReportText(lastState.p, lastState.mount, lastState.m);
+  $('paramModal').classList.remove('hidden');
+  $('paramModal').classList.add('flex');
+});
+$('btnCloseModal').addEventListener('click', () => {
+  $('paramModal').classList.add('hidden');
+  $('paramModal').classList.remove('flex');
+});
+$('btnCopyParam').addEventListener('click', () => {
+  navigator.clipboard.writeText($('paramContent').textContent);
+  $('btnCopyParam').textContent = 'Disalin!';
+  setTimeout(() => ($('btnCopyParam').textContent = 'Salin Teks'), 1500);
+});
+$('btnDownloadParam').addEventListener('click', () => {
+  downloadBlob(new Blob([$('paramContent').textContent], { type: 'text/plain;charset=utf-8' }), `Rekod_Sayap_${$('selAirfoil').value}.txt`);
+});
+
+let debounceTimer;
+function scheduleUpdate() {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(updateAll, 25);
+}
+document.querySelectorAll('input, select').forEach((el) => {
+  if (el.id !== 'chkSectionCut' && el.id !== 'inpFile' && el.id !== 'selAirfoil') {
+    el.addEventListener('input', scheduleUpdate);
+    el.addEventListener('change', scheduleUpdate);
+  }
+});
+
+function animate() {
+  requestAnimationFrame(animate);
+  viewer.controls.update();
+  viewer.renderer.render(viewer.scene, viewer.camera);
+}
+
+applyPreset('wt0012');
+animate();
