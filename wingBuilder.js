@@ -56,7 +56,7 @@ function getAeroHeatColor(st) {
 }
 
 // Bina satu separuh sayap (side = +1 untuk +Z, -1 untuk -Z) sebagai BufferGeometry tertutup (watertight)
-function buildHalfWingGeometry(p, m, customData, side = 1, useHeatmap = false) {
+function buildHalfWingGeometry(p, m, customData, side = 1, useHeatmap = false, uavCutout = false) {
   const halfSpan = p.spanMm / 2;
   const nSpan = 28;
   const baseProfile = generateAirfoil2D(1.0, p.airfoilType, p.teMinMm / p.rootChordMm, customData, 32);
@@ -80,9 +80,16 @@ function buildHalfWingGeometry(p, m, customData, side = 1, useHeatmap = false) {
     const st = sampleLLTStation(u, m.stations);
     const col = useHeatmap ? getAeroHeatColor(st) : new THREE.Color('#2563eb');
 
+    // Dalam mod Tab 3 (UAV), potong pinggir belakang pada 72% kord (x = 0.47*c) di zon Flaps & Aileron
+    const inCutout = uavCutout && ((u >= 0.14 && u <= 0.50) || (u >= 0.56 && u <= 0.94));
+    const maxLx = 0.47 * chord;
+
     for (let k = 0; k < nProf; k++) {
-      const lx = baseProfile[k].x * chord;
+      let lx = baseProfile[k].x * chord;
       const ly = baseProfile[k].y * chord;
+      if (inCutout && lx > maxLx) {
+        lx = maxLx;
+      }
       const rx = lx * cosT + ly * sinT + sweepX;
       const ry = -lx * sinT + ly * cosT + dihedralY;
       positions.push(rx, ry, z);
@@ -255,8 +262,9 @@ export function rebuildWing3D(p, m, customData, viewer, opts) {
     side: THREE.DoubleSide
   });
 
-  const rightGeo = buildHalfWingGeometry(p, m, customData, 1, useHeatmap);
-  const leftGeo = buildHalfWingGeometry(p, m, customData, -1, useHeatmap);
+  const uavCutout = Boolean(opts.uavCutout);
+  const rightGeo = buildHalfWingGeometry(p, m, customData, 1, useHeatmap, uavCutout);
+  const leftGeo = buildHalfWingGeometry(p, m, customData, -1, useHeatmap, uavCutout);
   wingGroup.add(new THREE.Mesh(rightGeo, wingMat));
   wingGroup.add(new THREE.Mesh(leftGeo, wingMat));
 

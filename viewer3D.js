@@ -61,6 +61,7 @@ export function createViewer(container) {
     else if (view === 'front') camera.position.set(-dist * 1.1, 15, 0);
     else if (view === 'side') camera.position.set(0, 10, dist * 1.15);
     else if (view === 'top') camera.position.set(0, dist * 1.25, 0.01);
+    else if (view === 'rear') camera.position.set(dist * 0.95, dist * 0.45, dist * 0.55);
     controls.update();
   }
 

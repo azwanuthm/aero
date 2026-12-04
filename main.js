@@ -201,7 +201,8 @@ function updateAll() {
     showHeatmap: $('chkHeatmap').checked,
     showFlow: $('chkFlow').checked,
     showRibs: $('chkRibs').checked,
-    showVectors: !isUAV && $('chkVectors').checked
+    showVectors: !isUAV && $('chkVectors').checked,
+    uavCutout: isUAV
   });
 
   // Segerakkan putaran YZX (Yaw, Pitch, Roll) sayap dengan fiuslaj UAV secara tepat

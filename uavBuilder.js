@@ -213,34 +213,53 @@ function buildTaperedWedgeGeo(chordIn, chordOut, thickIn, thickOut, len, sweepDe
   return geo;
 }
 
-// Bina Fiuslaj UAV aerodinamik licin (profil lengkung seperti Cessna/Skywalker)
+// Bina Fiuslaj UAV aerodinamik licin (lebih berisi di tengah & selaras dengan pangkal sayap)
 function buildAerodynamicFuselage(noseX, tailX, maxR) {
   const len = tailX - noseX;
   const pts = [];
-  // Profil jejari sepanjang paksi Y (LatheGeometry), kemudian diputar ke paksi X
   const profile = [
     [0.00, 0.00],
-    [0.04, 0.42],
-    [0.10, 0.72],
-    [0.18, 0.92],
-    [0.28, 1.00],
-    [0.42, 0.96],
-    [0.56, 0.78],
-    [0.72, 0.52],
-    [0.88, 0.34],
-    [1.00, 0.24],
+    [0.04, 0.46],
+    [0.10, 0.78],
+    [0.18, 0.98],
+    [0.30, 1.08],
+    [0.46, 1.05],
+    [0.60, 0.84],
+    [0.75, 0.55],
+    [0.90, 0.35],
+    [1.00, 0.25],
     [1.02, 0.00]
   ];
   profile.forEach(([frac, rFrac]) => {
     pts.push(new THREE.Vector2(rFrac * maxR, frac * len));
   });
   const geo = new THREE.LatheGeometry(pts, 28);
-  // Putar supaya +Y (0..len) menjadi +X (noseX..tailX)
   geo.rotateZ(-Math.PI / 2);
-  // Leperkan sedikit bahagian sisi supaya lebih bergaya pesawat
-  geo.scale(1.0, 1.06, 0.88);
-  geo.translate(noseX, -maxR * 0.28, 0);
+  geo.scale(1.0, 1.08, 0.92);
+  // Naikkan sedikit supaya bahagian atas fiuslaj menyatu rapat dengan perut sayap
+  geo.translate(noseX, -maxR * 0.16, 0);
   return geo;
+}
+
+// Bina Pelana Sayap (Wing Saddle / Fairing) yang memeluk keseluruhan pangkal sayap (root chord)
+function buildWingFairing(p, fuseR) {
+  const wLen = p.rootChordMm * 1.12;
+  const wThick = Math.max(8, p.rootChordMm * 0.14);
+  const wWidth = fuseR * 1.72;
+  const geo = new THREE.BoxGeometry(wLen, wThick, wWidth);
+  // Bucu hadapan & belakang sedikit menirus secara visual melalui kedudukan berpusat pada pangkal sayap
+  geo.translate(p.rootChordMm * 0.24, -wThick * 0.18, 0);
+  return geo;
+}
+
+// Tambah garisan sempadan gelap (outline) pada permukaan kawalan supaya jelas dilihat pada sudut 0°
+function addControlOutline(parent, geo) {
+  const edges = new THREE.EdgesGeometry(geo, 22);
+  const line = new THREE.LineSegments(
+    edges,
+    new THREE.LineBasicMaterial({ color: '#0f172a', transparent: true, opacity: 0.72 })
+  );
+  parent.add(line);
 }
 
 // Bina Penanda Pusat Graviti (CG) & 3 Paksi Putaran (Roll, Pitch, Yaw)
@@ -357,15 +376,19 @@ export function rebuildUAV3D(p, m, uav, flight, viewer, visible) {
   const fuseGeo = buildAerodynamicFuselage(noseX, tailX, fuseR);
   airframe.add(new THREE.Mesh(fuseGeo, fuseMat));
 
+  // Pelana Sayap (Wing Saddle / Fairing) menyatukan pangkal sayap dengan fiuslaj
+  const fairingGeo = buildWingFairing(p, fuseR);
+  airframe.add(new THREE.Mesh(fairingGeo, fuseMat));
+
   // Kanopi kokpit licin terbenam
   const canopyGeo = new THREE.SphereGeometry(fuseR * 0.78, 20, 14);
   canopyGeo.scale(2.3, 0.72, 0.78);
-  canopyGeo.translate(noseX + fuseLen * 0.24, fuseR * 0.32, 0);
+  canopyGeo.translate(noseX + fuseLen * 0.22, fuseR * 0.44, 0);
   airframe.add(new THREE.Mesh(canopyGeo, new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.12, metalness: 0.6 })));
 
   // Spinner & Propeller 2-Bilah di hidung (berputar dalam gelung animate)
   const propPivot = new THREE.Group();
-  propPivot.position.set(noseX - 2, -fuseR * 0.28, 0);
+  propPivot.position.set(noseX - 2, -fuseR * 0.16, 0);
   const spinnerGeo = new THREE.ConeGeometry(fuseR * 0.46, fuseR * 0.95, 20);
   spinnerGeo.rotateZ(Math.PI / 2);
   spinnerGeo.translate(-fuseR * 0.45, 0, 0);
@@ -404,6 +427,7 @@ export function rebuildUAV3D(p, m, uav, flight, viewer, visible) {
     const swDelta = side > 0 ? hSweep * 0.35 : -hSweep * 0.35;
     const elevGeo = buildTaperedWedgeGeo(cIn, cOut, hRootC * 0.055, hTipC * 0.055, hHalfSpan * 0.92, swDelta, false);
     elevPivot.add(new THREE.Mesh(elevGeo, ctrlElevMat));
+    addControlOutline(elevPivot, elevGeo);
     airframe.add(elevPivot);
   });
 
@@ -424,6 +448,7 @@ export function rebuildUAV3D(p, m, uav, flight, viewer, visible) {
   rudPivot.rotation.y = ((uav.rudderDeg || 0) * Math.PI) / 180;
   const rudGeo = buildTaperedWedgeGeo(vRootC * 0.34, vTipC * 0.34, vRootC * 0.055, vTipC * 0.055, vHeight * 0.92, vSweep * 0.32, true);
   rudPivot.add(new THREE.Mesh(rudGeo, ctrlRudMat));
+  addControlOutline(rudPivot, rudGeo);
   airframe.add(rudPivot);
 
   // 4. Flaps & Aileron Baji Tirus (Menyatu dengan Sweep, Taper & Dihedral Sayap Utama)
@@ -465,6 +490,7 @@ export function rebuildUAV3D(p, m, uav, flight, viewer, visible) {
 
     const wedgeGeo = buildTaperedWedgeGeo(c0, c1, t0, t1, len, swDelta, false);
     pivot.add(new THREE.Mesh(wedgeGeo, mat));
+    addControlOutline(pivot, wedgeGeo);
 
     // Garisan engsel gelap supaya potongan kelihatan kemas
     const hLineGeo = new THREE.BufferGeometry().setFromPoints([
@@ -526,7 +552,7 @@ export function rebuildUAV3D(p, m, uav, flight, viewer, visible) {
   uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(0, flight.liftTotalN >= 0 ? 1 : -1, 0), new THREE.Vector3(0, 8, 0), liftLen, 0x10b981, 12, 7));
   uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -8, 0), weightLen, 0x334155, 12, 7));
   uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(p.rootChordMm * 0.55, 0, 0), dragLen, 0xef4444, 10, 6));
-  uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(noseX - fuseR * 1.3, -fuseR * 0.28, 0), dragLen, 0x0284c7, 10, 6));
+  uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(noseX - fuseR * 1.3, -fuseR * 0.16, 0), dragLen, 0x0284c7, 10, 6));
 
   // 8. Garisan Aliran Angin Dinamik
   buildWindStreaks(p, uavGroup);
