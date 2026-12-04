@@ -512,41 +512,65 @@ export function rebuildUAV3D(p, m, uav, flight, viewer, visible) {
     const twIn = (getLocalTwistDeg(uIn, p) * Math.PI) / 180;
     const twOut = (getLocalTwistDeg(uOut, p) * Math.PI) / 180;
 
-    // Kedudukan engsel pada 72% kord (x = +0.47*c dari 25% AC)
-    const hxIn = swIn + 0.47 * cIn;
-    const hxOut = swOut + 0.47 * cOut;
-    const hyIn = dihIn - 0.47 * cIn * Math.sin(twIn);
-    const hyOut = dihOut - 0.47 * cOut * Math.sin(twOut);
-    const hzIn = side * uIn * halfSpan;
-    const hzOut = side * uOut * halfSpan;
+    // Kedudukan tepat 3D hujung engsel pada 72% kord (x = +0.47*c dari 25% AC), sepadan 100% dengan wingBuilder.js
+    const lxIn = 0.47 * cIn;
+    const lxOut = 0.47 * cOut;
+    const pIn = new THREE.Vector3(
+      lxIn * Math.cos(twIn) + swIn,
+      -lxIn * Math.sin(twIn) + dihIn,
+      side * uIn * halfSpan
+    );
+    const pOut = new THREE.Vector3(
+      lxOut * Math.cos(twOut) + swOut,
+      -lxOut * Math.sin(twOut) + dihOut,
+      side * uOut * halfSpan
+    );
 
-    const pMid = new THREE.Vector3((hxIn + hxOut) / 2, (hyIn + hyOut) / 2, (hzIn + hzOut) / 2);
-    const len = Math.hypot(hzOut - hzIn, hyOut - hyIn);
-    const dihAngle = Math.atan2(hyOut - hyIn, Math.abs(hzOut - hzIn));
+    // Susun titik dari Z kecil (p0) ke Z besar (p1) supaya paksi engsel tempatan (+Z) seragam di kedua-dua belah sayap
+    const p0 = side > 0 ? pIn : pOut;
+    const p1 = side > 0 ? pOut : pIn;
+    const c0Raw = side > 0 ? cIn : cOut;
+    const c1Raw = side > 0 ? cOut : cIn;
+
+    const pMid = new THREE.Vector3().addVectors(p0, p1).multiplyScalar(0.5);
+    const hingeVec = new THREE.Vector3().subVectors(p1, p0);
+    const hingeLen = hingeVec.length();
+
+    // Bina kerangka ortonormal tepat di atas garisan engsel 3D (merangkumi Dihedral, Sweep & Washout serentak)
+    const basisZ = hingeVec.clone().normalize(); // Paksi engsel sebenar (+Z)
+    const twMid = 0.5 * (twIn + twOut);
+    const chordDir = new THREE.Vector3(Math.cos(twMid), -Math.sin(twMid), 0).normalize();
+    const basisY = new THREE.Vector3().crossVectors(basisZ, chordDir).normalize();
+    const basisX = new THREE.Vector3().crossVectors(basisY, basisZ).normalize();
+
+    const rotMat = new THREE.Matrix4().makeBasis(basisX, basisY, basisZ);
 
     const pivot = new THREE.Group();
     pivot.position.copy(pMid);
-    pivot.rotation.order = 'XYZ';
-    // Selaraskan sudut dihedral sayap, kemudian putar engsel (Z)
-    pivot.rotation.x = side * dihAngle;
-    pivot.rotation.z = deflRad;
+    pivot.quaternion.setFromRotationMatrix(rotMat);
 
-    const c0 = side > 0 ? cIn * 0.30 : cOut * 0.30;
-    const c1 = side > 0 ? cOut * 0.30 : cIn * 0.30;
-    const t0 = side > 0 ? cIn * 0.065 : cOut * 0.065;
-    const t1 = side > 0 ? cOut * 0.065 : cIn * 0.065;
-    const swDelta = side > 0 ? (hxOut - hxIn) : (hxIn - hxOut);
+    // Kumpulan anak yang berputar tepat mengelilingi paksi engsel tempatan (+Z)
+    const hingeGroup = new THREE.Group();
+    hingeGroup.rotation.z = deflRad;
+    pivot.add(hingeGroup);
 
-    const wedgeGeo = buildTaperedWedgeGeo(c0, c1, t0, t1, len, swDelta, false);
-    pivot.add(new THREE.Mesh(wedgeGeo, mat));
-    addControlOutline(pivot, wedgeGeo);
+    // Kord normal kepada garisan engsel (laras kosinus sapuan supaya pinggir belakang selari dengan hujung sayap)
+    const cosHingeSweep = Math.max(0.5, Math.abs(basisX.x));
+    const c0 = c0Raw * 0.28 * cosHingeSweep;
+    const c1 = c1Raw * 0.28 * cosHingeSweep;
+    const t0 = c0Raw * 0.065;
+    const t1 = c1Raw * 0.065;
 
-    // Garisan engsel gelap supaya potongan kelihatan kemas
+    const wedgeGeo = buildTaperedWedgeGeo(c0, c1, t0, t1, hingeLen, 0, false);
+    hingeGroup.add(new THREE.Mesh(wedgeGeo, mat));
+    addControlOutline(hingeGroup, wedgeGeo);
+
+    // Garisan engsel gelap tepat di sepanjang paksi engsel 3D
     const hLineGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(-swDelta * 0.5, t0 * 0.55, -len / 2),
-      new THREE.Vector3(swDelta * 0.5, t1 * 0.55, len / 2)
+      new THREE.Vector3(0, t0 * 0.55, -hingeLen / 2),
+      new THREE.Vector3(0, t1 * 0.55, hingeLen / 2)
     ]);
-    pivot.add(new THREE.Line(hLineGeo, hingeMat));
+    hingeGroup.add(new THREE.Line(hLineGeo, hingeMat));
     airframe.add(pivot);
   };
 
