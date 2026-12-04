@@ -110,6 +110,29 @@ function buildPlanformSVG(p, customData) {
     <line x1="${cx}" y1="32" x2="${cx}" y2="165" stroke="#cbd5e1" stroke-dasharray="4,4"/>
     <polygon points="${ptsR.join(' ')}" fill="#93c5fd" fill-opacity="0.72" stroke="#1d4ed8" stroke-width="1.8"/>
     <polygon points="${ptsL.join(' ')}" fill="#93c5fd" fill-opacity="0.72" stroke="#1d4ed8" stroke-width="1.8"/>
+    ${Math.abs(p.sweepDeg) > 5 ? (() => {
+      const swRad = (p.sweepDeg * Math.PI) / 180;
+      const uMid = 0.52;
+      const ox = cx + uMid * halfSpan * scale;
+      const oy = cy - 0.10 * getLocalChordMm(uMid, p) * scale + getLocalSweepMm(uMid, p) * scale;
+      const vLen = 36;
+      // Aliran V_inf datang dari atas ke bawah (+Y dalam SVG planform)
+      const vxEnd = ox;
+      const vyEnd = oy + vLen;
+      // Komponen Normal (Vn) berserenjang dengan pinggir depan
+      const vnX = ox - vLen * Math.cos(swRad) * Math.sin(swRad);
+      const vnY = oy + vLen * Math.cos(swRad) * Math.cos(swRad);
+      const vtLabel = p.sweepDeg > 0 ? 'Vt (ke hujung)' : 'Vt (ke pangkal)';
+      return `
+        <line x1="${ox.toFixed(1)}" y1="${oy.toFixed(1)}" x2="${vxEnd.toFixed(1)}" y2="${vyEnd.toFixed(1)}" stroke="#1e3a8a" stroke-width="2"/>
+        <line x1="${ox.toFixed(1)}" y1="${oy.toFixed(1)}" x2="${vnX.toFixed(1)}" y2="${vnY.toFixed(1)}" stroke="#0d9488" stroke-width="2.2"/>
+        <line x1="${vnX.toFixed(1)}" y1="${vnY.toFixed(1)}" x2="${vxEnd.toFixed(1)}" y2="${vyEnd.toFixed(1)}" stroke="#d97706" stroke-width="2.2" stroke-dasharray="3,2"/>
+        <circle cx="${ox.toFixed(1)}" cy="${oy.toFixed(1)}" r="2.5" fill="#0f172a"/>
+        <text x="${(ox + 6).toFixed(1)}" y="${(oy + 12).toFixed(1)}" font-size="8.5" font-weight="700" fill="#1e3a8a">V∞</text>
+        <text x="${(vnX - 18).toFixed(1)}" y="${(vnY + 8).toFixed(1)}" font-size="8.5" font-weight="700" fill="#0d9488">Vn</text>
+        <text x="${((vnX + vxEnd) / 2 + (p.sweepDeg > 0 ? 4 : -42)).toFixed(1)}" y="${(vyEnd + 11).toFixed(1)}" font-size="8.2" font-weight="700" fill="#b45309">${vtLabel}</text>
+      `;
+    })() : ''}
     <text x="${cx}" y="174" text-anchor="middle" font-size="9.5" fill="#475569">0% Pangkal (c = ${p.rootChordMm}mm) ➔ 100% Hujung (c = ${tipChord.toFixed(1)}mm)</text>
 
     <line x1="485" y1="14" x2="485" y2="172" stroke="#e2e8f0" stroke-width="1.5"/>
@@ -304,12 +327,16 @@ function buildDesignIntentHTML(p, m) {
   } else {
     latStrat += `Dihedral neutral (0°) tanpa kesan pemulihan olengan automatik. `;
   }
-  if (Math.abs(p.sweepDeg) > 5) {
+  if (p.sweepDeg > 5) {
     const vn = m.lateral ? m.lateral.vNormal.toFixed(1) : (p.airSpeed * Math.cos((p.sweepDeg * Math.PI) / 180)).toFixed(1);
     const vt = m.lateral ? Math.abs(m.lateral.vSpanwise).toFixed(1) : Math.abs(p.airSpeed * Math.sin((p.sweepDeg * Math.PI) / 180)).toFixed(1);
-    latStrat += `Sapuan ${p.sweepDeg.toFixed(1)}° memecahkan aliran kepada V<sub>n</sub> = ${vn} m/s (angkat) dan V<sub>t</sub> = ${vt} m/s (aliran spanwise).`;
+    latStrat += `Sapuan ke belakang (+${p.sweepDeg.toFixed(1)}°) memecahkan aliran kepada V<sub>n</sub> = ${vn} m/s (angkat) dan V<sub>t</sub> = ${vt} m/s yang meluncur <strong>ke arah hujung sayap (outboard)</strong>—menambah kestabilan sisi tetapi menebalkan lapisan sempadan di hujung (risiko tip stall).`;
+  } else if (p.sweepDeg < -5) {
+    const vn = m.lateral ? m.lateral.vNormal.toFixed(1) : (p.airSpeed * Math.cos((p.sweepDeg * Math.PI) / 180)).toFixed(1);
+    const vt = m.lateral ? Math.abs(m.lateral.vSpanwise).toFixed(1) : Math.abs(p.airSpeed * Math.sin((p.sweepDeg * Math.PI) / 180)).toFixed(1);
+    latStrat += `Sapuan ke depan (${p.sweepDeg.toFixed(1)}°) memecahkan aliran kepada V<sub>n</sub> = ${vn} m/s (angkat) dan V<sub>t</sub> = ${vt} m/s yang meluncur <strong>ke arah pangkal (inboard)</strong>—melindungi hujung sayap (aileron) daripada tip stall, namun memerlukan struktur lebih tegar melawan lenturan piuhan (aeroelastic divergence).`;
   } else {
-    latStrat += `Sayap lurus (Sweep ${p.sweepDeg.toFixed(1)}°) memaksimumkan komponen halaju normal (V<sub>n</sub> ≈ V<sub>∞</sub>).`;
+    latStrat += `Sayap lurus (Sweep ${p.sweepDeg.toFixed(1)}°) memaksimumkan komponen halaju normal (V<sub>n</sub> ≈ V<sub>∞</sub>) tanpa kehilangan daya angkat daripada faktor cos(Λ)—paling cekap untuk kelajuan subsonik rendah.`;
   }
 
   // 4. Kebolehlaksanaan Fizikal
@@ -329,18 +356,32 @@ function buildDesignIntentHTML(p, m) {
 function buildDesignAuditHTML(p, m) {
   const items = [];
 
-  // Audit 1: Sweep tinggi pada kelajuan subsonik rendah
-  if (Math.abs(p.sweepDeg) >= 18 && m.mach < 0.3) {
+  // Audit 1: Analisis Spesifik 4 Rejim Sapuan (Sweep)
+  const cosSw = Math.cos((p.sweepDeg * Math.PI) / 180);
+  const vnLossPct = ((1 - cosSw) * 100).toFixed(1);
+  if (p.sweepDeg >= 18 && m.mach < 0.3) {
     items.push({
       ok: false,
-      title: `Sapuan Tinggi (${p.sweepDeg.toFixed(1)}°) pada Kelajuan Subsonik Rendah (Mach ${m.mach.toFixed(3)})`,
-      body: `Pada kelajuan makmal/UAV (${p.airSpeed.toFixed(1)} m/s), tiada seretan gelombang transonik untuk dikurangkan. Sapuan tinggi sebaliknya menurunkan halaju efektif penjana daya angkat (V<sub>n</sub> = V<sub>∞</sub>·cosΛ) dan menguatkan aliran spanwise (V<sub>t</sub>) ke arah hujung sayap yang boleh memburukkan tip stall.`
+      title: `Sapuan Belakang Agresif (+${p.sweepDeg.toFixed(1)}°) pada Subsonik Rendah (Mach ${m.mach.toFixed(3)})`,
+      body: `Pada kelajuan UAV/makmal (${p.airSpeed.toFixed(1)} m/s), tiada seretan gelombang transonik untuk dilewatkan. Sapuan +${p.sweepDeg.toFixed(1)}° mengurangkan halaju normal penjana daya angkat sebanyak <strong>${vnLossPct}%</strong> (cosΛ = ${cosSw.toFixed(3)}) dan mendorong aliran spanwise (V<sub>t</sub>) ke hujung sayap, meningkatkan risiko tip stall.`
+    });
+  } else if (p.sweepDeg < -5) {
+    items.push({
+      ok: true,
+      title: `Sapuan ke Depan / Forward Sweep (${p.sweepDeg.toFixed(1)}°, cosΛ = ${cosSw.toFixed(3)})`,
+      body: `Aliran spanwise (V<sub>t</sub>) bergerak <strong>ke arah pangkal (inboard)</strong>, menjadikan hujung sayap dan aileron lebih tahan stall pada α tinggi (kehilangan V<sub>n</sub> hanya ${vnLossPct}%). Komprominya: sayap sapuan depan mengalami kesan dihedral negatif kecil semasa angin lintang dan menanggung beban piuhan struktur lebih tinggi.`
+    });
+  } else if (p.sweepDeg > 5) {
+    items.push({
+      ok: true,
+      title: `Sapuan Belakang Sederhana (+${p.sweepDeg.toFixed(1)}°, cosΛ = ${cosSw.toFixed(3)})`,
+      body: `Kehilangan halaju normal (V<sub>n</sub>) masih kecil (${vnLossPct}%). Sapuan belakang sederhana ini turut bertindak sebagai "dihedral efektif" yang membantu menstabilkan olengan semasa angin lintang, dengan kesan aliran outboard yang masih terkawal.`
     });
   } else {
     items.push({
       ok: true,
-      title: `Kesesuaian Sudut Sapuan (${p.sweepDeg.toFixed(1)}° pada Mach ${m.mach.toFixed(3)})`,
-      body: `Sudut sapuan berada dalam julat sihat untuk aliran subsonik rendah—mengekalkan kecekapan penjanaan daya angkat tanpa kerugian besar daripada faktor cos(Λ).`
+      title: `Sayap Lurus Optimum (${p.sweepDeg.toFixed(1)}° pada Mach ${m.mach.toFixed(3)})`,
+      body: `Hampir 100% aliran udara (${(cosSw * 100).toFixed(1)}%) melalui kord secara berserenjang (V<sub>n</sub> ≈ V<sub>∞</sub>). Ini adalah konfigurasi paling cekap untuk kelajuan subsonik rendah, makmal terowong angin, dan UAV endurance.`
     });
   }
 
@@ -447,6 +488,9 @@ export function buildHTMLReport(p, mount, m, customData = null) {
 
   const st1 = m.stations[0];
   const st20 = m.stations[m.stations.length - 1];
+  const negIdx = m.stations.findIndex((s) => s.alphaEffDeg < -0.05 && s.cl > 0.01);
+  const stEx = negIdx >= 0 ? m.stations[negIdx] : st1;
+  const stExNum = negIdx >= 0 ? negIdx + 1 : 1;
   const cdiSharePct = m.CD > 1e-6 ? ((m.CDi / m.CD) * 100).toFixed(1) : '0.0';
   const cd0SharePct = m.CD > 1e-6 ? ((m.CD0 / m.CD) * 100).toFixed(1) : '0.0';
   const minCellMm = (p.rootChordMm / 120).toFixed(2);
@@ -566,14 +610,16 @@ export function buildHTMLReport(p, mount, m, customData = null) {
     <tr><th style="width:24%">Istilah / Simbol</th><th style="width:76%">Definisi Fizikal &amp; Kepentingannya dalam Reka Bentuk Sayap</th></tr>
     <tr><td><strong>Rentang (Span, <em>b</em>) &amp; Kord (<em>c</em>)</strong></td><td><strong><em>b</em></strong> ialah lebar penuh sayap dari hujung kiri ke hujung kanan (${p.spanMm} mm). <strong><em>c</em></strong> ialah jarak garis lurus dari muncung depan (<em>leading edge</em>) ke ekor belakang (<em>trailing edge</em>). <strong>MAC</strong> (<em>Mean Aerodynamic Chord</em>) ialah purata kord berwajaran (${(m.macM * 1000).toFixed(1)} mm) yang digunakan sebagai panjang rujukan Reynolds.</td></tr>
     <tr><td><strong>Nisbah Aspek (<em>AR</em>) &amp; <em>Taper Ratio</em></strong></td><td><strong><em>AR = b² / S</em></strong> mengukur betapa rampingnya sayap (semasa: ${m.AR.toFixed(2)}). <strong><em>Taper Ratio (λ = c<sub>tip</sub> / c<sub>root</sub>)</em></strong> mengukur pengecilan hujung sayap (1.0 = segiempat; 0.45–0.65 mendekati kecekapan eliptikal).</td></tr>
-    <tr><td><strong>Washout, Sweep &amp; Dihedral</strong></td><td><strong>Washout</strong> = sudut piuhan menunduk di hujung sayap untuk elak <em>tip stall</em>. <strong>Sweep</strong> = sudut sapuan sayap ke belakang. <strong>Dihedral</strong> = sudut condong sayap ke atas untuk kestabilan olengan.</td></tr>
+    <tr><td><strong>Washout, Sweep &amp; Dihedral</strong></td><td><strong>Washout</strong> = sudut piuhan menunduk di hujung sayap untuk elak <em>tip stall</em>. <strong>Sweep (Λ)</strong> = sudut sapuan sayap ke belakang (<strong>+</strong>: aliran <em>spanwise</em> ke hujung, lazim pada jet laju) atau ke depan (<strong>−</strong>: aliran ke pangkal, aileron lebih tahan <em>stall</em>). <strong>Dihedral (Γ)</strong> = sudut condong sayap ke atas untuk kestabilan olengan (<em>self-leveling</em>).</td></tr>
     <tr><td><strong>α<sub>geom</sub>, α<sub>ind</sub> &amp; α<sub>eff</sub></strong></td><td><strong>α<sub>geom</sub></strong> ialah sudut fizikal sayap terhadap aliran masuk. Pusaran hujung mencipta sudut aliran ke bawah (<em>downwash</em>, <strong>α<sub>ind</sub></strong>). Maka sudut sebenar yang "dirasai" oleh aerofoil ialah <strong>Sudut Serangan Efektif: α<sub>eff</sub> = α<sub>geom</sub> − α<sub>ind</sub></strong>.</td></tr>
-    <tr><td><strong>Sudut Angkat Sifar (α<sub>0</sub>)</strong></td><td>Sudut serangan di mana aerofoil menghasilkan daya angkat tepat sifar (C<sub>L</sub> = 0). Bagi profil simetri (NACA 0012), α<sub>0</sub> = 0°. Bagi profil berkamber seperti ${m.airfoilName}, α<sub>0</sub> ≈ <strong>${m.alpha0Deg.toFixed(1)}°</strong> (negatif).</td></tr>
+    <tr><td><strong>Sudut Angkat Sifar (α<sub>0</sub>)</strong></td><td>Sudut serangan di mana aerofoil menghasilkan daya angkat tepat sifar (C<sub>L</sub> = 0). Bagi profil simetri (NACA 0012), α<sub>0</sub> = 0°. Bagi profil semasa anda (${m.airfoilName}), α<sub>0</sub> ≈ <strong>${m.alpha0Deg.toFixed(1)}°</strong>${m.alpha0Deg < -0.1 ? ' (negatif kerana kamber positif)' : ' (simetri)'}.</td></tr>
     <tr><td><strong>C<sub>L</sub>, C<sub>D0</sub> &amp; C<sub>Di</sub></strong></td><td><strong>C<sub>L</sub></strong> = pekali daya angkat tak berdimensi. Jumlah seretan <strong>C<sub>D</sub> = C<sub>D0</sub> + C<sub>Di</sub></strong> terdiri daripada <strong>C<sub>D0</sub></strong> (geseran kulit &amp; seretan tekanan profil) dan <strong>C<sub>Di</sub></strong> (seretan aruhan akibat penjanaan daya angkat 3D).</td></tr>
     <tr><td><strong>Nisbah L/D &amp; Kecekapan Oswald (<em>e</em>)</strong></td><td><strong>L/D = C<sub>L</sub> / C<sub>D</sub></strong> mengukur kecekapan aerodinamik (berapa unit daya angkat diperoleh bagi setiap 1 unit seretan). <strong>Faktor Oswald (<em>e</em>)</strong> mengukur betapa dekatnya taburan beban sayap anda kepada taburan eliptikal ideal (<em>e</em> = 1.0).</td></tr>
     <tr><td><strong>Nombor Reynolds (<em>Re</em>)</strong></td><td>Nisbah daya inersia kepada daya kelikatan (<em>Re = ρ·V<sub>∞</sub>·MAC / μ</em>). Pada <em>Re</em> rendah (&lt; 50,000), aliran udara terlalu likat dan mudah terpisah (<em>laminar separation bubble</em>), meningkatkan seretan.</td></tr>
     <tr><td><strong>Stall &amp; Tip Stall</strong></td><td><strong>Stall</strong> berlaku apabila α<sub>eff</sub> melebihi had kritikal (~${m.alphaStallDeg.toFixed(1)}°), menyebabkan aliran terpisah daripada permukaan atas sayap dan daya angkat jatuh mendadak. <strong>Tip Stall</strong> bermaksud hujung sayap (zon 70%–100%) mengalami <em>stall</em> dahulu, menyebabkan kehilangan kawalan olengan.</td></tr>
-    <tr><td><strong>Angin Sisi / <em>Sideslip</em> (β) &amp; Vektor <em>Sweep</em> (V<sub>n</sub>, V<sub>t</sub>)</strong></td><td><strong>β</strong> ialah sudut angin lintang dari sisi. Apabila β ≠ 0°, <em>Dihedral</em> positif menghasilkan daya angkat lebih tinggi pada sayap menghadap angin untuk menegakkan semula pesawat (<em>self-leveling</em>). Bagi sayap bersapu (<em>Sweep</em> Λ), halaju terpecah kepada <strong>V<sub>n</sub> = V<sub>∞</sub>·cosΛ</strong> (menjana daya angkat) dan <strong>V<sub>t</sub> = V<sub>∞</sub>·sinΛ</strong> (aliran <em>spanwise</em> ke hujung sayap).</td></tr>
+    <tr><td><strong>Angin Sisi / <em>Sideslip</em> (β) &amp; Vektor <em>Sweep</em> (V<sub>n</sub>, V<sub>t</sub>)</strong></td><td><strong>β</strong> ialah sudut angin lintang dari sisi. Apabila β ≠ 0°, <em>Dihedral</em> positif menghasilkan daya angkat lebih tinggi pada sayap menghadap angin untuk menegakkan semula pesawat (<em>self-leveling</em>). Bagi sayap bersapu (<em>Sweep</em> Λ), halaju terpecah kepada <strong>V<sub>n</sub> = V<sub>∞</sub>·cosΛ</strong> (menjana daya angkat) dan <strong>V<sub>t</sub> = V<sub>∞</sub>·sinΛ</strong> (aliran <em>spanwise</em> ke hujung bagi Λ &gt; 0, atau ke pangkal bagi Λ &lt; 0).</td></tr>
+    <tr><td><strong>Altitud &amp; Ketumpatan Udara (ρ)</strong></td><td>Semakin tinggi altitud, udara semakin nipis (ρ menyusut daripada 1.225 kg/m³ di aras laut kepada ${m.rho.toFixed(3)} kg/m³ pada ${p.altitudeM} m). Oleh kerana <em>L ∝ ρ·V²</em>, udara nipis mengurangkan daya angkat dan Nombor Reynolds pada kelajuan yang sama.</td></tr>
+    <tr><td><strong>Pusat Graviti (CG) vs. Pusat Tekanan (CP)</strong></td><td><strong>CG</strong> ialah pusat jisim pesawat yang kekal tetap semasa permukaan kawalan bergerak. <strong>CP</strong> ialah titik tumpuan daya angkat yang bergerak secara dinamik mengikut α, kamber, dan <em>flaps</em> (diuji secara interaktif di Tab 3: Pesawat UAV).</td></tr>
   </table>
 
   <!-- BAHAGIAN 3: MEMBACA PETA KESIHATAN SAYAP -->
@@ -614,7 +660,7 @@ export function buildHTMLReport(p, mount, m, customData = null) {
   <div class="study-box">
     <h3>Perhatikan Dua Fenomena Fizik Penting dalam Jadual Ini:</h3>
     <ul>
-      <li><strong>Mengapa α<sub>eff</sub> Negatif Masih Boleh Menghasilkan C<sub>L</sub> Positif?</strong> Dalam teori aerofoil, daya angkat tempatan berkadar dengan jarak sudut efektif daripada sudut angkat sifar: <em>c<sub>l</sub> ≈ a<sub>0</sub> · (α<sub>eff</sub> − α<sub>0</sub>)</em>. Bagi profil berkamber seperti ${m.airfoilName} (α<sub>0</sub> ≈ ${m.alpha0Deg.toFixed(1)}°), selagi α<sub>eff</sub> lebih besar daripada ${m.alpha0Deg.toFixed(1)}° (contohnya di Stesen #1: α<sub>eff</sub> = ${st1.alphaEffDeg.toFixed(1)}°), daya angkat tetap bernilai positif (C<sub>L</sub> = ${st1.cl.toFixed(3)}).</li>
+      <li><strong>Mengapa α<sub>eff</sub> Negatif Masih Boleh Menghasilkan C<sub>L</sub> Positif?</strong> Dalam teori aerofoil, daya angkat tempatan berkadar dengan jarak sudut efektif daripada sudut angkat sifar: <em>c<sub>l</sub> ≈ a<sub>0</sub> · (α<sub>eff</sub> − α<sub>0</sub>)</em>. Bagi profil berkamber seperti ${m.airfoilName} (α<sub>0</sub> ≈ ${m.alpha0Deg.toFixed(1)}°), selagi α<sub>eff</sub> lebih besar daripada ${m.alpha0Deg.toFixed(1)}° (contoh nyata dalam jadual anda di <strong>Stesen #${stExNum}</strong>: α<sub>eff</sub> = ${stEx.alphaEffDeg.toFixed(1)}°, masih lebih besar daripada ${m.alpha0Deg.toFixed(1)}°), daya angkat tetap bernilai positif (<strong>C<sub>L</sub> = ${stEx.cl.toFixed(3)}</strong>).</li>
       <li><strong>Mengapa C<sub>L</sub> Sentiasa Menjunam ke Sifar di Stesen #20 (100% Hujung)?</strong> Di hujung sayap (${st20.yMm.toFixed(1)} mm), tekanan tinggi di bawah dan tekanan rendah di atas bertemu serta-merta, memaksa perbezaan tekanan dan peredaran vorteks (Γ) jatuh kepada sifar—maka C<sub>L</sub> di Stesen #20 mengecil kepada <strong>${st20.cl.toFixed(3)}</strong>.</li>
     </ul>
   </div>
@@ -640,15 +686,21 @@ export function buildHTMLReport(p, mount, m, customData = null) {
       Nisbah Aspek <em>AR</em> = b² / S = <span class="mono">${m.AR.toFixed(2)}</span></p>
     <p><strong>2) Tekanan Dinamik &amp; Nombor Reynolds (Altitud ${p.altitudeM} m, ρ = ${m.rho.toFixed(3)} kg/m³):</strong><br/>
       Tekanan Dinamik <em>q<sub>∞</sub></em> = 0.5 · ρ · V<sub>∞</sub>² = 0.5 × ${m.rho.toFixed(3)} × ${p.airSpeed.toFixed(1)}² = <span class="mono">${m.qInf.toFixed(1)} Pa</span><br/>
-      Reynolds (MAC = ${(m.macM * 1000).toFixed(1)} mm) <em>Re</em> = (ρ · V<sub>∞</sub> · MAC) / μ = <span class="mono">${Math.round(m.reMAC).toLocaleString()}</span> &nbsp;|&nbsp; Mach = <span class="mono">${m.mach.toFixed(3)}</span></p>
+      Reynolds (MAC = ${(m.macM * 1000).toFixed(1)} mm) <em>Re</em> = (ρ · V<sub>∞</sub> · MAC) / μ = <span class="mono">${Math.round(m.reMAC).toLocaleString()}</span> &nbsp;|&nbsp; Mach = <span class="mono">${m.mach.toFixed(3)}</span>${p.altitudeM > 0 ? `<br/><span style="color:#475569;font-size:11px;">↳ <em>Kesan Altitud (${p.altitudeM} m):</em> Ketumpatan udara menyusut <strong>${(((1.225 - m.rho) / 1.225) * 100).toFixed(1)}%</strong> berbanding aras laut (1.225 kg/m³), sekali gus merendahkan tekanan dinamik q<sub>∞</sub> dan daya angkat.</span>` : ''}</p>
     <p><strong>3) Pecahan Seretan &amp; Daya Aerodinamik Keseluruhan:</strong><br/>
       Seretan Aruhan <em>C<sub>Di</sub></em> = C<sub>L</sub>² / (π · AR · e) = ${m.CL.toFixed(3)}² / (π × ${m.AR.toFixed(2)} × ${m.oswaldE.toFixed(3)}) = <span class="mono">${m.CDi.toFixed(4)}</span> (${cdiSharePct}% jumlah seretan)<br/>
       Jumlah Seretan <em>C<sub>D</sub></em> = C<sub>D0</sub> (${m.CD0.toFixed(4)}, ${cd0SharePct}%) + C<sub>Di</sub> (${m.CDi.toFixed(4)}) = <span class="mono">${m.CD.toFixed(4)}</span> &nbsp;|&nbsp; Nisbah <em>L/D</em> = <span class="mono">${m.LD.toFixed(2)}</span><br/>
       Daya Angkat <em>L</em> = q<sub>∞</sub> · S · C<sub>L</sub> = <span class="mono">${m.liftN.toFixed(2)} N (${m.liftGf.toFixed(0)} gf)</span> &nbsp;|&nbsp;
-      Daya Seretan <em>D</em> = q<sub>∞</sub> · S · C<sub>D</sub> = <span class="mono">${m.dragN.toFixed(2)} N</span></p>
-    ${m.lateral ? `<p><strong>4) Kestabilan Sisi (Dihedral ${p.dihedralDeg.toFixed(1)}° &amp; Sweep ${p.sweepDeg.toFixed(1)}°) pada Sideslip β = ${(p.sideslipDeg || 0).toFixed(1)}°:</strong><br/>
-      Pecahan Halaju <em>Sweep</em>: V<sub>n</sub> (normal) = <span class="mono">${m.lateral.vNormal.toFixed(1)} m/s</span>, V<sub>t</sub> (<em>spanwise</em>) = <span class="mono">${Math.abs(m.lateral.vSpanwise).toFixed(1)} m/s</span><br/>
-      Imbangan Sayap Kiri vs. Kanan: L<sub>kiri</sub> = <span class="mono">${m.lateral.liftLeftN.toFixed(2)} N</span> &nbsp;|&nbsp; L<sub>kanan</sub> = <span class="mono">${m.lateral.liftRightN.toFixed(2)} N</span> &nbsp;|&nbsp; Status Sisi: <span class="mono">${m.lateral.lateralStatus}</span></p>` : ''}
+      Daya Seretan <em>D</em> = q<sub>∞</sub> · S · C<sub>D</sub> = <span class="mono">${m.dragN.toFixed(2)} N</span><br/>
+      <span style="color:#475569;font-size:11px;">↳ <em>Gerak Hati C<sub>D0</sub> vs. C<sub>Di</sub>:</em> Puncak kecekapan (L/D maksimum) lazimnya tercapai apabila C<sub>D0</sub> ≈ C<sub>Di</sub> (nisbah 50% / 50%). Semasa: ${cd0SharePct}% profil vs. ${cdiSharePct}% aruhan.</span></p>
+    ${m.lateral ? (() => {
+      const cosSw = Math.cos((p.sweepDeg * Math.PI) / 180);
+      const vnLoss = ((1 - cosSw) * 100).toFixed(1);
+      const vtDirTxt = p.sweepDeg > 0.5 ? 'ke hujung sayap / outboard' : (p.sweepDeg < -0.5 ? 'ke pangkal sayap / inboard' : 'tiada aliran spanwise');
+      return `<p><strong>4) Kestabilan Sisi (Dihedral ${p.dihedralDeg.toFixed(1)}° &amp; Sweep ${p.sweepDeg.toFixed(1)}°) pada Sideslip β = ${(p.sideslipDeg || 0).toFixed(1)}°:</strong><br/>
+      Pecahan Halaju <em>Sweep</em>: V<sub>n</sub> = V<sub>∞</sub>·cos(${p.sweepDeg.toFixed(1)}°) = <span class="mono">${m.lateral.vNormal.toFixed(1)} m/s</span> (faktor cosΛ = ${cosSw.toFixed(3)}, penyusutan V<sub>n</sub>: ${vnLoss}%), V<sub>t</sub> = <span class="mono">${Math.abs(m.lateral.vSpanwise).toFixed(1)} m/s</span> (${vtDirTxt})<br/>
+      Imbangan Sayap Kiri vs. Kanan: L<sub>kiri</sub> = <span class="mono">${m.lateral.liftLeftN.toFixed(2)} N</span> &nbsp;|&nbsp; L<sub>kanan</sub> = <span class="mono">${m.lateral.liftRightN.toFixed(2)} N</span> &nbsp;|&nbsp; Status Sisi: <span class="mono">${m.lateral.lateralStatus}</span>${Math.abs(p.sideslipDeg || 0) < 0.5 ? '<br/><span style="color:#475569;font-size:11px;">↳ <em>Nota:</em> Pada β = 0° (aliran lurus simetri), L<sub>kiri</sub> = L<sub>kanan</sub>. Cuba uji dengan gelangsar Angin Sisi (β ≠ 0°) di Tab 1 untuk melihat tindak balas pemulihan Dihedral &amp; Sweep.</span>' : ''}</p>`;
+    })() : ''}
   </div>
 
   <!-- BAHAGIAN 6: GERAK HATI JURUTERA -->
@@ -664,6 +716,7 @@ export function buildHTMLReport(p, mount, m, customData = null) {
     <tr><th>Perubahan Eksperimen</th><th>C<sub>L</sub></th><th>C<sub>D</sub></th><th>Nisbah L/D</th><th>Daya Angkat (N)</th></tr>
     ${buildWhatIfRows(p, m, customData)}
   </table>
+  <p style="font-size:11.2px;color:#475569;margin-top:5px;"><em>Pengajaran Trade-Off:</em> Menambah <strong>Washout</strong> mengorbankan sedikit daya angkat demi keselamatan kawalan (<em>anti tip-stall</em>); menaikkan <strong>α</strong> menambah angkat tetapi turut menaikkan seretan aruhan; manakala memanjangkan <strong>Span (+25%)</strong> meningkatkan <em>AR</em> untuk menurunkan <em>C<sub>Di</sub></em> dan melonjakkan <em>L/D</em>.</p>
 
   <h3>6.3 Perbandingan "Salah vs. Betul" (Perangkap Lazim Pelajar)</h3>
   <div class="grid-2">
@@ -682,6 +735,14 @@ export function buildHTMLReport(p, mount, m, customData = null) {
     <div class="card-good">
       <h4>✓ BETUL: Beroperasi Dekat Puncak L/D (α ≈ 4°–7°)</h4>
       <p>Pada zon ini, C<sub>D0</sub> dan C<sub>Di</sub> berada dalam keseimbangan optimum—menghasilkan kecekapan luncuran terbaik dengan margin keselamatan yang luas daripada had <em>stall</em>.</p>
+    </div>
+    <div class="card-bad">
+      <h4>✗ SALAH: Sapuan Belakang 30° pada UAV Kelajuan Rendah</h4>
+      <p>Meniru bentuk jet pejuang pada kelajuan 20 m/s mengurangkan halaju normal penjana daya angkat (V<sub>n</sub> = V<sub>∞</sub>·cosΛ) sebanyak ~13% dan mendorong aliran <em>spanwise</em> ke hujung sayap tanpa faedah transonik.</p>
+    </div>
+    <div class="card-good">
+      <h4>✓ BETUL: Sayap Lurus / Sapuan Sederhana + Dihedral 2°–5°</h4>
+      <p>Mengekalkan 98%–100% komponen V<sub>n</sub> untuk daya angkat maksimum, sambil sudut Dihedral positif memberikan kestabilan olengan automatik (<em>self-leveling</em>) semasa angin lintang.</p>
     </div>
   </div>
 
@@ -713,6 +774,9 @@ export function buildHTMLReport(p, mount, m, customData = null) {
     <li><strong>Model Gelora &amp; Mesh:</strong> Pada <em>Re</em> = ${Math.round(m.reMAC).toLocaleString()}, gunakan <strong>Laminar and Turbulent</strong> (SWFS) atau <strong>k-ω SST</strong> (ANSYS) dengan saiz sel berhampiran pinggir depan/belakang ≤ <strong>${minCellMm} mm</strong> serta lapisan prisma (<em>inflation layers</em>) pada permukaan sayap.</li>
     <li><strong>Matlamat (Goals):</strong> Rekod <em>Surface Goal</em> bagi <strong>Force (Y)</strong> [Daya Angkat, L] dan <strong>Force (X)</strong> [Daya Seretan, D] pada permukaan sayap sehingga bacaan menumpu (<em>converged</em>).</li>
   </ol>
+  <div class="read-box">
+    <strong>Jambatan ke Pesawat Penuh (Tab 3: Pesawat UAV):</strong> Semua parameter sayap dalam laporan ini menentukan kelakuan sebuah pesawat lengkap—<em>C<sub>L,max</sub></em> menetapkan kelajuan minimum sebelum jatuh (<em>V<sub>stall</sub></em>), jumlah seretan <em>D</em> menentukan kuasa bateri/enjin (<em>P = D·V</em>), <em>tip stall</em> menentukan sama ada <em>aileron</em> masih berfungsi, dan perubahan α atau <em>flaps</em> menggerakkan Pusat Tekanan (<em>CP</em>) berbanding Pusat Graviti (<em>CG</em>).
+  </div>
 
   <!-- BAHAGIAN 8: PENGESAHAN MAKMAL & REFLEKSI -->
   <h2>8. Jadual Pengesahan Makmal &amp; Soalan Refleksi Pelajar</h2>
