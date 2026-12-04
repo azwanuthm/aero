@@ -75,6 +75,8 @@ export function enforceConstraints(rawP, rawM = null) {
   const rawAlpha = Number(p.alphaDeg);
   p.alphaDeg = Math.max(-8, Math.min(20, Number.isFinite(rawAlpha) ? rawAlpha : 5));
   p.altitudeM = Math.max(0, Math.min(3000, Number(p.altitudeM) || 0));
+  const rawBeta = Number(p.sideslipDeg);
+  p.sideslipDeg = Math.max(-15, Math.min(15, Number.isFinite(rawBeta) ? rawBeta : 0));
 
   if (!rawM) return { p };
 
@@ -393,6 +395,41 @@ export function solveLLT(rawP, customData = null) {
     diagnostics.push({ level: 'warn', text: `Pinggir belakang nipis (TE=${p.teMinMm.toFixed(2)}mm): Risiko koyak semasa cetakan 3D FDM (disyorkan ≥ 0.50mm).` });
   }
 
+  // Analisis Kestabilan Sisi (Dihedral + Sweep) apabila wujud Angin Sisi / Sideslip (β)
+  // Konvensyen: β > 0 -> angin datang dari kanan (-Z) menuju ke kiri (+Z)
+  const betaRad = (p.sideslipDeg * Math.PI) / 180;
+  const dihRad = (p.dihedralDeg * Math.PI) / 180;
+  const swpRad = (p.sweepDeg * Math.PI) / 180;
+
+  // Kesan Dihedral: Δα ≈ ± β * sin(Γ) pada sayap menghadap angin (kanan untuk β>0)
+  const deltaAlphaDihDeg = (betaRad * Math.sin(dihRad) * 180) / Math.PI;
+  const clSlopePerDeg = (a0Eff / (1 + a0Eff / (Math.PI * Math.max(1.5, AR) * oswaldE))) * (Math.PI / 180);
+  const deltaClDih = clSlopePerDeg * deltaAlphaDihDeg;
+
+  // Kesan Sweep (Dihedral Efektif): sayap menghadap angin dapat halaju normal lebih tinggi
+  // V_n_right / V_inf = cos(Λ - β), V_n_left / V_inf = cos(Λ + β)
+  const cosRight = Math.cos(swpRad - betaRad);
+  const cosLeft = Math.cos(swpRad + betaRad);
+  const sweepRatioDiff = (cosRight * cosRight - cosLeft * cosLeft) / Math.max(0.2, cosSweep * cosSweep);
+  const deltaClSweep = 0.5 * CL * sweepRatioDiff;
+
+  const clRight = CL + deltaClDih + deltaClSweep;
+  const clLeft = CL - deltaClDih - deltaClSweep;
+  const liftRightN = qInf * (S * 0.5) * clRight;
+  const liftLeftN = qInf * (S * 0.5) * clLeft;
+  // Momen pemulihan (Restoring Roll): jika β > 0 (angin dari kanan), sayap kanan perlu lift lebih tinggi (liftRightN > liftLeftN)
+  const rollDiffN = liftRightN - liftLeftN;
+  let lateralStatus = 'SIMETRI';
+  if (Math.abs(p.sideslipDeg) >= 0.5) {
+    const isRestoring = (p.sideslipDeg > 0 && rollDiffN > 0.01) || (p.sideslipDeg < 0 && rollDiffN < -0.01);
+    const isNeutral = Math.abs(rollDiffN) <= 0.01;
+    lateralStatus = isNeutral ? 'NEUTRAL' : (isRestoring ? 'STABIL (SELF-LEVELING)' : 'TIDAK STABIL');
+  }
+
+  // Pecahan Halaju Sweep (Vn normal, Vt selari rentang)
+  const vNormal = p.airSpeed * Math.cos(swpRad);
+  const vSpanwise = p.airSpeed * Math.sin(swpRad);
+
   return {
     airfoilName: af.name,
     alphaStallDeg: af.alphaStallDeg,
@@ -403,7 +440,16 @@ export function solveLLT(rawP, customData = null) {
     liftN, dragN, liftGf,
     stalledCount, tipStallRisk, peakClU,
     stations,
-    diagnostics
+    diagnostics,
+    lateral: {
+      betaDeg: p.sideslipDeg,
+      liftLeftN,
+      liftRightN,
+      rollDiffN,
+      lateralStatus,
+      vNormal,
+      vSpanwise
+    }
   };
 }
 

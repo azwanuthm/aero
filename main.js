@@ -32,7 +32,8 @@ function readState() {
     teMinMm: Number($('inpTE').value),
     airSpeed: Number($('inpSpeed').value),
     alphaDeg: Number($('inpAlpha').value),
-    altitudeM: Number($('inpAlt').value)
+    altitudeM: Number($('inpAlt').value),
+    sideslipDeg: Number($('inpBeta').value)
   };
   const rawM = {
     enableMount: $('chkEnableMount').checked,
@@ -68,6 +69,7 @@ function syncLabels(p, mount, m) {
   $('valSpeed').textContent = `${p.airSpeed.toFixed(1)} m/s`;
   $('valAlpha').textContent = `${p.alphaDeg.toFixed(1)}°`;
   $('valAlt').textContent = `${p.altitudeM} m`;
+  $('valBeta').textContent = `${p.sideslipDeg > 0 ? '+' : ''}${p.sideslipDeg.toFixed(1)}°`;
 
   $('valStingD').textContent = `${mount.stingDiamMm.toFixed(1)} mm`;
   $('valStingL').textContent = `${mount.stingLenMm.toFixed(0)} mm`;
@@ -134,6 +136,28 @@ function updateAll() {
 
   syncLabels(p, mount, res);
   renderDiagnostics(res.diagnostics);
+
+  // Papar kesan fizikal Dihedral & Sweep (Sideslip β & Pecahan Vektor Vn/Vt)
+  const latBox = $('lateralInfoBox');
+  const showBeta = Math.abs(p.sideslipDeg) >= 0.5;
+  const showSweep = Math.abs(p.sweepDeg) > 5;
+  if (showBeta || showSweep) {
+    latBox.classList.remove('hidden');
+    let latHtml = '';
+    if (showBeta && res.lateral) {
+      const l = res.lateral;
+      const stCls = l.lateralStatus.includes('STABIL (') ? 'text-emerald-700 font-bold' : (l.lateralStatus === 'TIDAK STABIL' ? 'text-rose-700 font-bold' : 'text-slate-600 font-bold');
+      latHtml += `<div class="font-sans font-bold text-amber-900">Kesan Dihedral/Sweep (β=${p.sideslipDeg > 0 ? '+' : ''}${p.sideslipDeg}°):</div>`;
+      latHtml += `<div class="flex justify-between"><span>Lift Kiri: <strong>${l.liftLeftN.toFixed(2)} N</strong></span><span>Kanan: <strong>${l.liftRightN.toFixed(2)} N</strong></span></div>`;
+      latHtml += `<div class="font-sans">Kestabilan Sisi: <span class="${stCls}">${l.lateralStatus}</span></div>`;
+    }
+    if (showSweep && res.lateral) {
+      latHtml += `<div class="font-sans text-slate-700 ${showBeta ? 'pt-1 border-t border-amber-200/80' : ''}">Vektor Sweep: <strong class="text-teal-700">Vn=${res.lateral.vNormal.toFixed(1)}</strong> | <strong class="text-amber-700">Vt=${Math.abs(res.lateral.vSpanwise).toFixed(1)} m/s</strong></div>`;
+    }
+    latBox.innerHTML = latHtml;
+  } else {
+    latBox.classList.add('hidden');
+  }
   renderBaselineDelta(res);
 
   $('heatmapLegend').classList.toggle('hidden', !$('chkHeatmap').checked);
@@ -345,6 +369,7 @@ function applyPreset(key) {
   $('inpSpeed').value = v.airSpeed;
   $('inpAlpha').value = v.alphaDeg;
   $('inpAlt').value = v.altitudeM;
+  $('inpBeta').value = 0;
 
   const mt = pr.mount;
   $('chkEnableMount').checked = mt.enableMount;

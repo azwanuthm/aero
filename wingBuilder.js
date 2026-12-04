@@ -303,15 +303,58 @@ export function rebuildWing3D(p, m, customData, viewer, opts) {
 
   if (opts.showVectors) {
     const refLen = Math.max(40, p.rootChordMm * 0.9);
-    const windOrigin = new THREE.Vector3(-p.rootChordMm * 1.15, 0, 0);
-    vectorsGroup.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), windOrigin, refLen * 0.75, 0x0284c7, 12, 7));
+    const betaRad = ((p.sideslipDeg || 0) * Math.PI) / 180;
+    // Arah angin masuk: β > 0 -> datang dari kanan (-Z) menuju kiri (+Z)
+    const windDir = new THREE.Vector3(Math.cos(betaRad), 0, Math.sin(betaRad)).normalize();
+    const windOrigin = new THREE.Vector3(-p.rootChordMm * 1.15 * Math.cos(betaRad), 0, -p.rootChordMm * 1.15 * Math.sin(betaRad));
+    vectorsGroup.add(new THREE.ArrowHelper(windDir, windOrigin, refLen * 0.80, 0x0284c7, 12, 7));
 
-    const liftLen = Math.max(25, Math.min(120, Math.abs(m.CL) * 55));
-    const liftDir = new THREE.Vector3(0, m.CL >= 0 ? 1 : -1, 0);
-    vectorsGroup.add(new THREE.ArrowHelper(liftDir, new THREE.Vector3(0, 0, 0), liftLen, 0x10b981, 14, 8));
+    // Jika ada Angin Sisi (Sideslip β), papar 2 anak panah Lift berasingan (Kiri vs Kanan) untuk tunjuk kesan Dihedral/Sweep!
+    if (Math.abs(p.sideslipDeg || 0) >= 0.5 && m.lateral) {
+      const halfSpan = p.spanMm / 2;
+      const zOff = halfSpan * 0.48;
+      const swMid = getLocalSweepMm(0.48, p);
+      const dihMid = getLocalDihedralMm(0.48, p);
+      const baseScale = 24;
+      const lenR = Math.max(18, Math.min(115, Math.abs(m.lateral.liftRightN) * baseScale));
+      const lenL = Math.max(18, Math.min(115, Math.abs(m.lateral.liftLeftN) * baseScale));
+      const dirR = new THREE.Vector3(0, m.lateral.liftRightN >= 0 ? 1 : -1, 0);
+      const dirL = new THREE.Vector3(0, m.lateral.liftLeftN >= 0 ? 1 : -1, 0);
+      // Kanan (-Z) & Kiri (+Z)
+      vectorsGroup.add(new THREE.ArrowHelper(dirR, new THREE.Vector3(swMid, dihMid, -zOff), lenR, 0x10b981, 12, 7));
+      vectorsGroup.add(new THREE.ArrowHelper(dirL, new THREE.Vector3(swMid, dihMid, zOff), lenL, 0x059669, 12, 7));
+    } else {
+      const liftLen = Math.max(25, Math.min(120, Math.abs(m.CL) * 55));
+      const liftDir = new THREE.Vector3(0, m.CL >= 0 ? 1 : -1, 0);
+      vectorsGroup.add(new THREE.ArrowHelper(liftDir, new THREE.Vector3(0, 0, 0), liftLen, 0x10b981, 14, 8));
+    }
 
     const dragLen = Math.max(18, Math.min(90, m.CD * 280));
-    vectorsGroup.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 0), dragLen, 0xef4444, 10, 6));
+    vectorsGroup.add(new THREE.ArrowHelper(windDir, new THREE.Vector3(0, 0, 0), dragLen, 0xef4444, 10, 6));
+
+    // Segitiga Vektor Halaju Sweep (V_inf -> V_n normal + V_t spanwise) apabila |Sweep| > 5°
+    if (Math.abs(p.sweepDeg || 0) > 5) {
+      const swRad = (p.sweepDeg * Math.PI) / 180;
+      const halfSpan = p.spanMm / 2;
+      const uMid = 0.52;
+      const ox = getLocalSweepMm(uMid, p) - getLocalChordMm(uMid, p) * 0.22;
+      const oy = getLocalDihedralMm(uMid, p) + getLocalChordMm(uMid, p) * 0.16;
+      const oz = uMid * halfSpan;
+      const vLen = Math.max(38, p.rootChordMm * 0.72);
+      const origin = new THREE.Vector3(ox, oy, oz);
+
+      // V_inf (Biru Gelap: +X)
+      vectorsGroup.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), origin, vLen, 0x1d4ed8, 9, 5));
+      // V_n (Hijau Sian: Normal kepada pinggir depan -> jana daya angkat)
+      const vnDir = new THREE.Vector3(Math.cos(swRad), 0, -Math.sin(swRad)).normalize();
+      const vnLen = vLen * Math.cos(swRad);
+      vectorsGroup.add(new THREE.ArrowHelper(vnDir, origin, vnLen, 0x0d9488, 9, 5));
+      // V_t (Oren: Selari rentang / Spanwise flow menuju hujung sayap)
+      const vtDir = new THREE.Vector3(Math.sin(swRad), 0, Math.cos(swRad)).normalize();
+      const vtLen = Math.abs(vLen * Math.sin(swRad));
+      const vtSign = p.sweepDeg >= 0 ? 1 : -1;
+      vectorsGroup.add(new THREE.ArrowHelper(vtDir.clone().multiplyScalar(vtSign), origin.clone().addScaledVector(vnDir, vnLen), vtLen, 0xf59e0b, 8, 5));
+    }
   }
 
   if (opts.showFlow) {

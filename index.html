@@ -139,6 +139,11 @@
             <div class="flex justify-between text-[11px]"><span>Altitud / Ketumpatan:</span><strong id="valAlt">0 m</strong></div>
             <input id="inpAlt" type="range" min="0" max="3000" step="100" value="0" class="w-full accent-emerald-600" />
           </div>
+          <div>
+            <div class="flex justify-between text-[11px]"><span>Angin Sisi / Sideslip (β):</span><strong id="valBeta">0.0°</strong></div>
+            <input id="inpBeta" type="range" min="-15" max="15" step="1" value="0" class="w-full accent-amber-500" />
+          </div>
+          <div id="lateralInfoBox" class="hidden rounded-lg border border-amber-200 bg-amber-50/80 p-2 text-[10px] font-mono text-amber-950 space-y-0.5"></div>
         </div>
       </details>
 
@@ -323,7 +328,7 @@
     <div class="flex justify-between"><span class="text-slate-400">Daya Angkat (Lift)</span><span id="outLift" class="text-emerald-300 font-bold">0.00 N</span></div>
     <div class="flex justify-between"><span class="text-slate-400">Daya Seretan (Drag)</span><span id="outDrag" class="text-rose-300 font-bold">0.00 N</span></div>
     <div class="flex justify-between"><span class="text-slate-400">Pekali CL / CD</span><span id="outCLCD" class="text-sky-300 font-bold">0.00 / 0.000</span></div>
-    <div class="flex justify-between"><span class="text-slate-400">CD0 (Profil) / CDi (Aruhan)</span><span id="outCDsplit" class="text-slate-200">0.000 / 0.000</span></div>
+    <div class="flex justify-between"><span class="text-slate-400">CD0 / CDi (Aruhan)</span><span id="outCDsplit" class="text-slate-200">0.000 / 0.000</span></div>
     <div class="flex justify-between"><span class="text-slate-400">Nisbah Kecekapan (L/D)</span><span id="outLD" class="text-amber-300 font-bold">0.0</span></div>
     <div class="flex justify-between"><span class="text-slate-400">Oswald (e) / Aspect Ratio</span><span id="outEAR" class="text-cyan-300 font-bold">0.00 / 0.0</span></div>
     <div class="flex justify-between"><span class="text-slate-400">Reynolds (MAC)</span><span id="outRe" class="text-slate-200 font-bold">0</span></div>
