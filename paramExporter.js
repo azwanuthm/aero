@@ -23,7 +23,7 @@ Jenis Eksport : ${exportType}
    - Kord Pangkal (c_root): ${p.rootChordMm.toFixed(1)} mm  |  Taper Ratio: ${p.taperRatio.toFixed(2)}
    - Luas Unjuran (S)     : ${(m.areaM2 * 1e4).toFixed(2)} cm² (${m.areaM2.toFixed(4)} m²)
    - Nisbah Aspek (AR)    : ${m.AR.toFixed(2)}  |  MAC: ${(m.macM * 1000).toFixed(1)} mm
-   - Washout / Sweep / Dih: ${p.washoutDeg.toFixed(1)}° / ${p.sweepDeg.toFixed(1)}° / ${p.dihedralDeg.toFixed(1)}°
+   - Washout / Sweep / Dih: ${p.washoutDeg.toFixed(1)}° / ${p.sweepDeg.toFixed(1)}° / ${p.dihedralDeg.toFixed(1)}°  |  Sideslip β: ${(p.sideslipDeg || 0).toFixed(1)}°
    - Ketebalan Min. TE    : ${p.teMinMm.toFixed(2)} mm
 
 2. TITIK OPERASI & KEPUTUSAN PRANDTL LIFTING-LINE THEORY (20 STESEN)
@@ -275,6 +275,128 @@ function buildWhatIfRows(p, m, customData) {
   }).join('');
 }
 
+
+// --- PENJANA PROFIL NIAT REKA BENTUK (DESIGN INTENT) & AUDIT REALITI ---
+
+function buildDesignIntentHTML(p, m) {
+  // 1. Misi Daya Angkat & Kecekapan
+  let mission = 'Ujian Terowong Angin Asas (Kajian Hubungan Linear CL vs. α)';
+  if (m.AR >= 6.5) mission = 'Sayap Luncuran Cekap / UAV Jarak Jauh (AR Tinggi — Seretan Aruhan Minimum)';
+  else if (p.airfoilType === '4412' || p.airfoilType === '6412') mission = 'Sayap Daya Angkat Tinggi / STOL (Kamber Besar untuk Kelajuan Rendah)';
+  else if (p.airfoilType === '2412' || p.airfoilType === 'clarkY') mission = 'Sayap Kegunaan Am / UAV Latihan (Seimbang antara Angkat & Kecekapan)';
+
+  // 2. Strategi Keselamatan Stall
+  let stallStrat = '';
+  if (p.washoutDeg >= 1.5) {
+    stallStrat = `Menggunakan Washout ${p.washoutDeg.toFixed(1)}° bersama Taper ${p.taperRatio.toFixed(2)} untuk memastikan pangkal (root) stall dahulu sebelum hujung (melindungi kawalan aileron).`;
+  } else if (p.taperRatio <= 0.55) {
+    stallStrat = `Taper Ratio kecil (${p.taperRatio.toFixed(2)}) tanpa Washout mencukupi (${p.washoutDeg.toFixed(1)}°) — berisiko memindahkan beban puncak ke hujung sayap (tip stall).`;
+  } else {
+    stallStrat = `Planform hampir segiempat (Taper ${p.taperRatio.toFixed(2)}, Washout ${p.washoutDeg.toFixed(1)}°) yang secara semula jadi memulakan stall di bahagian pangkal.`;
+  }
+
+  // 3. Kestabilan Sisi (Dihedral) & Aliran 3D (Sweep)
+  let latStrat = '';
+  if (p.dihedralDeg > 0.5) {
+    latStrat += `Dihedral positif (+${p.dihedralDeg.toFixed(1)}°) memberikan sifat menegak sendiri (self-leveling) apabila ditempuh angin lintang. `;
+  } else if (p.dihedralDeg < -0.5) {
+    latStrat += `Anhedral (${p.dihedralDeg.toFixed(1)}°) mengutamakan kelincahan olengan berbanding kestabilan menegak sendiri. `;
+  } else {
+    latStrat += `Dihedral neutral (0°) tanpa kesan pemulihan olengan automatik. `;
+  }
+  if (Math.abs(p.sweepDeg) > 5) {
+    const vn = m.lateral ? m.lateral.vNormal.toFixed(1) : (p.airSpeed * Math.cos((p.sweepDeg * Math.PI) / 180)).toFixed(1);
+    const vt = m.lateral ? Math.abs(m.lateral.vSpanwise).toFixed(1) : Math.abs(p.airSpeed * Math.sin((p.sweepDeg * Math.PI) / 180)).toFixed(1);
+    latStrat += `Sapuan ${p.sweepDeg.toFixed(1)}° memecahkan aliran kepada V<sub>n</sub> = ${vn} m/s (angkat) dan V<sub>t</sub> = ${vt} m/s (aliran spanwise).`;
+  } else {
+    latStrat += `Sayap lurus (Sweep ${p.sweepDeg.toFixed(1)}°) memaksimumkan komponen halaju normal (V<sub>n</sub> ≈ V<sub>∞</sub>).`;
+  }
+
+  // 4. Kebolehlaksanaan Fizikal
+  const mfgStrat = `Rentang ${p.spanMm} mm &amp; kord pangkal ${p.rootChordMm} mm (AR = ${m.AR.toFixed(2)}) dengan ketebalan pinggir belakang TE = ${p.teMinMm.toFixed(2)} mm (${p.teMinMm >= 0.50 ? 'sedia untuk cetakan 3D FDM &amp; terowong angin' : 'agak nipis bagi cetakan 3D FDM — disyorkan ≥ 0.50 mm'}).`;
+
+  return `<div class="intent-box">
+    <h3>Profil Niat Reka Bentuk Anda (Design Intent Summary)</h3>
+    <ul>
+      <li><strong>Misi Aerodinamik:</strong> ${mission}</li>
+      <li><strong>Strategi Keselamatan Stall:</strong> ${stallStrat}</li>
+      <li><strong>Kestabilan Sisi &amp; Aliran 3D:</strong> ${latStrat}</li>
+      <li><strong>Kebolehlaksanaan Makmal &amp; Pembuatan:</strong> ${mfgStrat}</li>
+    </ul>
+  </div>`;
+}
+
+function buildDesignAuditHTML(p, m) {
+  const items = [];
+
+  // Audit 1: Sweep tinggi pada kelajuan subsonik rendah
+  if (Math.abs(p.sweepDeg) >= 18 && m.mach < 0.3) {
+    items.push({
+      ok: false,
+      title: `Sapuan Tinggi (${p.sweepDeg.toFixed(1)}°) pada Kelajuan Subsonik Rendah (Mach ${m.mach.toFixed(3)})`,
+      body: `Pada kelajuan makmal/UAV (${p.airSpeed.toFixed(1)} m/s), tiada seretan gelombang transonik untuk dikurangkan. Sapuan tinggi sebaliknya menurunkan halaju efektif penjana daya angkat (V<sub>n</sub> = V<sub>∞</sub>·cosΛ) dan menguatkan aliran spanwise (V<sub>t</sub>) ke arah hujung sayap yang boleh memburukkan tip stall.`
+    });
+  } else {
+    items.push({
+      ok: true,
+      title: `Kesesuaian Sudut Sapuan (${p.sweepDeg.toFixed(1)}° pada Mach ${m.mach.toFixed(3)})`,
+      body: `Sudut sapuan berada dalam julat sihat untuk aliran subsonik rendah—mengekalkan kecekapan penjanaan daya angkat tanpa kerugian besar daripada faktor cos(Λ).`
+    });
+  }
+
+  // Audit 2: Dihedral / Anhedral
+  if (p.dihedralDeg < -0.5) {
+    items.push({
+      ok: false,
+      title: `Dihedral Negatif / Anhedral (${p.dihedralDeg.toFixed(1)}°)`,
+      body: `Sayap ini kehilangan sifat menegak sendiri (self-leveling) semasa angin lintang. Jika diuji dengan sideslip β ≠ 0°, ia menghasilkan momen olengan tidak stabil (sesuai hanya untuk pesawat tempur lincah dengan kawalan aktif).`
+    });
+  } else if (p.dihedralDeg >= 1.5) {
+    items.push({
+      ok: true,
+      title: `Kestabilan Sisi Dihedral Positif (+${p.dihedralDeg.toFixed(1)}°)`,
+      body: `Menjana momen pemulihan automatik (self-leveling) apabila ditempuh angin lintang (β ≠ 0°), sesuai untuk UAV latihan dan glider yang stabil.`
+    });
+  }
+
+  // Audit 3: Taper vs Washout
+  if (p.taperRatio <= 0.50 && p.washoutDeg < 1.5) {
+    items.push({
+      ok: false,
+      title: `Nisbah Tirus Agresif (${p.taperRatio.toFixed(2)}) Tanpa Washout Mencukupi (${p.washoutDeg.toFixed(1)}°)`,
+      body: `Kord hujung yang terlalu kecil menaikkan beban C<sub>L</sub> tempatan ke arah zon 70%–100%. Tambah Washout 2°–3° untuk memastikan pangkal stall dahulu.`
+    });
+  } else if (m.oswaldE >= 0.90) {
+    items.push({
+      ok: true,
+      title: `Kecekapan Planform Tinggi (Oswald e = ${m.oswaldE.toFixed(3)})`,
+      body: `Gabungan Taper (${p.taperRatio.toFixed(2)}) dan Washout (${p.washoutDeg.toFixed(1)}°) menghasilkan taburan daya angkat yang rapat dengan profil eliptikal ideal.`
+    });
+  }
+
+  // Audit 4: Titik operasi vs CD0/CDi balance
+  if (m.stalledCount >= 3) {
+    items.push({
+      ok: false,
+      title: `Titik Operasi Melampaui Had Stall (α = ${p.alphaDeg.toFixed(1)}°)`,
+      body: `Sebanyak ${m.stalledCount}/20 stesen mengalami pemisahan aliran. Turunkan α untuk kembali ke zon linear yang cekap.`
+    });
+  } else if (m.CD0 > m.CDi * 2.5 && m.CL > 0.05) {
+    items.push({
+      ok: true,
+      title: `Zon Dominan C<sub>D0</sub> (Ruang Peningkatan L/D)`,
+      body: `Seretan profil (C<sub>D0</sub> = ${m.CD0.toFixed(4)}) jauh lebih besar daripada seretan aruhan (C<sub>Di</sub> = ${m.CDi.toFixed(4)}). Menaikkan sedikit α menghampiri titik C<sub>D0</sub> ≈ C<sub>Di</sub> akan melonjakkan nisbah L/D.`
+    });
+  }
+
+  return `<div class="grid-2">${items.map((it) => `
+    <div class="${it.ok ? 'card-good' : 'card-bad'}">
+      <h4>${it.ok ? '✓' : '⚠'} ${it.title}</h4>
+      <p>${it.body}</p>
+    </div>
+  `).join('')}</div>`;
+}
+
 export function buildHTMLReport(p, mount, m, customData = null) {
   const ts = new Date().toLocaleString('ms-MY');
   const tipChordMm = getLocalChordMm(1.0, p);
@@ -374,6 +496,8 @@ export function buildHTMLReport(p, mount, m, customData = null) {
     .gauge-pin { position: absolute; top: -3px; width: 4px; height: 16px; background: #0f172a; border: 1.5px solid #fff; border-radius: 2px; transform: translateX(-50%); }
     .gauge-hint { font-size: 10px; color: #64748b; margin-top: 4px; }
     .calc-box { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 11px 15px; margin-top: 8px; font-size: 12px; }
+    .intent-box { background: linear-gradient(135deg, #eff6ff, #f8fafc); border: 1.5px solid #93c5fd; border-left: 5px solid #1d4ed8; border-radius: 8px; padding: 11px 14px; margin: 10px 0 12px; font-size: 12px; }
+    .intent-box h3 { margin: 0 0 6px; color: #1e3a8a; font-size: 12.6px; }
     .study-box { background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; padding: 10px 14px; margin-top: 8px; font-size: 12px; }
     .read-box { background: #eff6ff; border-left: 4px solid #2563eb; padding: 8px 12px; border-radius: 6px; margin: 6px 0 12px; font-size: 11.8px; color: #1e3a8a; }
     .mono { font-family: Consolas, 'Courier New', monospace; font-weight: 700; color: #0f172a; background: #e2e8f0; padding: 1px 4px; border-radius: 3px; }
@@ -411,8 +535,9 @@ export function buildHTMLReport(p, mount, m, customData = null) {
     <div class="kpi-card"><div class="k-lbl">Status Aliran</div><div class="k-val" style="font-size:11px;">${statusShort}</div></div>
   </div>
 
-  <!-- BAHAGIAN 1: FALSAFAH REKA BENTUK -->
-  <h2>1. Mengapa Aerodinamik Sayap Penting? (Falsafah Reka Bentuk)</h2>
+  <!-- BAHAGIAN 1: FALSAFAH & NIAT REKA BENTUK -->
+  <h2>1. Niat Reka Bentuk &amp; Mengapa Aerodinamik Sayap Penting?</h2>
+  ${buildDesignIntentHTML(p, m)}
   <p>Setiap pesawat, dron sayap kaku (<em>fixed-wing UAV</em>), dan bilah turbin bergantung pada satu cabaran kejuruteraan yang sama: <strong>menjana daya angkat (Lift) secukupnya untuk mengatasi graviti sambil membayar "cukai" daya seretan (Drag) yang serendah mungkin</strong>, tanpa mengorbankan kestabilan kawalan. Empat prinsip fizikal di bawah menerangkan mengapa sayap anda dibentuk sedemikian:</p>
   <div class="grid-2">
     <div class="card">
@@ -448,6 +573,7 @@ export function buildHTMLReport(p, mount, m, customData = null) {
     <tr><td><strong>Nisbah L/D &amp; Kecekapan Oswald (<em>e</em>)</strong></td><td><strong>L/D = C<sub>L</sub> / C<sub>D</sub></strong> mengukur kecekapan aerodinamik (berapa unit daya angkat diperoleh bagi setiap 1 unit seretan). <strong>Faktor Oswald (<em>e</em>)</strong> mengukur betapa dekatnya taburan beban sayap anda kepada taburan eliptikal ideal (<em>e</em> = 1.0).</td></tr>
     <tr><td><strong>Nombor Reynolds (<em>Re</em>)</strong></td><td>Nisbah daya inersia kepada daya kelikatan (<em>Re = ρ·V<sub>∞</sub>·MAC / μ</em>). Pada <em>Re</em> rendah (&lt; 50,000), aliran udara terlalu likat dan mudah terpisah (<em>laminar separation bubble</em>), meningkatkan seretan.</td></tr>
     <tr><td><strong>Stall &amp; Tip Stall</strong></td><td><strong>Stall</strong> berlaku apabila α<sub>eff</sub> melebihi had kritikal (~${m.alphaStallDeg.toFixed(1)}°), menyebabkan aliran terpisah daripada permukaan atas sayap dan daya angkat jatuh mendadak. <strong>Tip Stall</strong> bermaksud hujung sayap (zon 70%–100%) mengalami <em>stall</em> dahulu, menyebabkan kehilangan kawalan olengan.</td></tr>
+    <tr><td><strong>Angin Sisi / <em>Sideslip</em> (β) &amp; Vektor <em>Sweep</em> (V<sub>n</sub>, V<sub>t</sub>)</strong></td><td><strong>β</strong> ialah sudut angin lintang dari sisi. Apabila β ≠ 0°, <em>Dihedral</em> positif menghasilkan daya angkat lebih tinggi pada sayap menghadap angin untuk menegakkan semula pesawat (<em>self-leveling</em>). Bagi sayap bersapu (<em>Sweep</em> Λ), halaju terpecah kepada <strong>V<sub>n</sub> = V<sub>∞</sub>·cosΛ</strong> (menjana daya angkat) dan <strong>V<sub>t</sub> = V<sub>∞</sub>·sinΛ</strong> (aliran <em>spanwise</em> ke hujung sayap).</td></tr>
   </table>
 
   <!-- BAHAGIAN 3: MEMBACA PETA KESIHATAN SAYAP -->
@@ -520,6 +646,9 @@ export function buildHTMLReport(p, mount, m, customData = null) {
       Jumlah Seretan <em>C<sub>D</sub></em> = C<sub>D0</sub> (${m.CD0.toFixed(4)}, ${cd0SharePct}%) + C<sub>Di</sub> (${m.CDi.toFixed(4)}) = <span class="mono">${m.CD.toFixed(4)}</span> &nbsp;|&nbsp; Nisbah <em>L/D</em> = <span class="mono">${m.LD.toFixed(2)}</span><br/>
       Daya Angkat <em>L</em> = q<sub>∞</sub> · S · C<sub>L</sub> = <span class="mono">${m.liftN.toFixed(2)} N (${m.liftGf.toFixed(0)} gf)</span> &nbsp;|&nbsp;
       Daya Seretan <em>D</em> = q<sub>∞</sub> · S · C<sub>D</sub> = <span class="mono">${m.dragN.toFixed(2)} N</span></p>
+    ${m.lateral ? `<p><strong>4) Kestabilan Sisi (Dihedral ${p.dihedralDeg.toFixed(1)}° &amp; Sweep ${p.sweepDeg.toFixed(1)}°) pada Sideslip β = ${(p.sideslipDeg || 0).toFixed(1)}°:</strong><br/>
+      Pecahan Halaju <em>Sweep</em>: V<sub>n</sub> (normal) = <span class="mono">${m.lateral.vNormal.toFixed(1)} m/s</span>, V<sub>t</sub> (<em>spanwise</em>) = <span class="mono">${Math.abs(m.lateral.vSpanwise).toFixed(1)} m/s</span><br/>
+      Imbangan Sayap Kiri vs. Kanan: L<sub>kiri</sub> = <span class="mono">${m.lateral.liftLeftN.toFixed(2)} N</span> &nbsp;|&nbsp; L<sub>kanan</sub> = <span class="mono">${m.lateral.liftRightN.toFixed(2)} N</span> &nbsp;|&nbsp; Status Sisi: <span class="mono">${m.lateral.lateralStatus}</span></p>` : ''}
   </div>
 
   <!-- BAHAGIAN 6: GERAK HATI JURUTERA -->
@@ -556,7 +685,10 @@ export function buildHTMLReport(p, mount, m, customData = null) {
     </div>
   </div>
 
-  <h3>6.4 Diagnostik Automatik Reka Bentuk Anda</h3>
+  <h3>6.4 Audit Niat Reka Bentuk vs. Realiti Fizik (Design Intent Check)</h3>
+  ${buildDesignAuditHTML(p, m)}
+
+  <h3>6.5 Diagnostik Automatik Reka Bentuk Anda</h3>
   ${diagHTML}
 
   <!-- BAHAGIAN 7: KEJUJURAN MODEL & JAMBATAN KE CFD -->
@@ -599,6 +731,7 @@ export function buildHTMLReport(p, mount, m, customData = null) {
       <li>Merujuk <strong>Graf 2 (Keluk Polar)</strong>, pada sudut serangan berapakah nisbah <em>L/D</em> mencapai puncak, dan mengapakah nisbah <em>L/D</em> merosot walaupun <em>C<sub>L</sub></em> masih terus meningkat sebelum <em>stall</em>?</li>
       <li>Merujuk jadual <strong>What-If Trade-Off</strong> (Bahagian 6.2), terangkan kompromi fizikal yang berlaku apabila rentang sayap (<em>Span</em>) dipanjangkan sebanyak +25% terhadap <em>C<sub>Di</sub></em> dan <em>L/D</em>.</li>
       <li>Selepas menjalankan simulasi CFD 3D atau ujian terowong angin, bincangkan punca fizikal utama bagi perbezaan peratusan antara ramalan LLT dan keputusan CFD anda (rujuk had model dalam Bahagian 7).</li>
+      <li><strong>Justifikasi Niat Reka Bentuk (Design Intent):</strong> Nyatakan misi utama sayap anda (cth: ujian terowong angin asas, UAV luncuran jarak jauh, atau STOL). Berdasarkan keputusan <em>L/D</em>, taburan Graf 1, dan kestabilan sisi (<em>Dihedral/Sweep</em>), adakah geometri akhir anda berjaya memenuhi niat reka bentuk tersebut? Jika tidak, parameter manakah yang akan anda ubah dan mengapa?</li>
     </ol>
   </div>
 </body>
