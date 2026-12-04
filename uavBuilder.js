@@ -6,6 +6,7 @@
 // - Penanda CG + 3 Paksi Putaran (Roll, Pitch, Yaw) + Vektor Daya Kawalan + Aliran Angin Dinamik
 import * as THREE from 'three';
 import {
+  AIRFOIL_DB,
   getLocalChordMm,
   getLocalSweepMm,
   getLocalDihedralMm,
@@ -77,6 +78,29 @@ export function computeUAVFlight(p, m, uav) {
 
   const aileronDegraded = m.tipStallRisk || m.stalledCount >= 5;
 
+  // Kedudukan Dinamik Pusat Tekanan (CP) berasaskan Teori Aerofoil Nipis + Flaps + Stall:
+  // x_cp / c = 0.25 - Cm_ac / CL_eff  (Cm_ac < 0 bagi profil berkamber & apabila Flaps turun)
+  const afInfo = AIRFOIL_DB[p.airfoilType];
+  const camberM = afInfo ? afInfo.m : 0.02;
+  const cmAcBase = -2.4 * camberM;
+  const cmFlap = -0.18 * flapFrac;
+  const cmTotal = cmAcBase + cmFlap;
+
+  let xCpNorm = 0.25;
+  if (Math.abs(cmTotal) > 0.002) {
+    // Apabila CL meningkat, CP mara ke hadapan menghampiri 25% kord; apabila Flaps turun, CP undur ke belakang
+    const clDenom = Math.max(0.22, Math.abs(clEff));
+    xCpNorm = 0.25 - cmTotal / clDenom;
+  }
+  // Anjakan CP ke belakang apabila mengalami stall (aliran terpisah di permukaan atas)
+  if (isStalled) {
+    xCpNorm = Math.max(xCpNorm, 0.42);
+  }
+  xCpNorm = Math.max(0.22, Math.min(0.62, xCpNorm));
+
+  // CG ditetapkan pada 20% kord (sedikit di hadapan AC 25% -> margin statik positif & stabil)
+  const xCgNorm = 0.20;
+
   return {
     massKg,
     weightN,
@@ -93,7 +117,10 @@ export function computeUAVFlight(p, m, uav) {
     flightState,
     stateColor,
     aileronDegraded,
-    alphaEffUav: p.alphaDeg
+    alphaEffUav: p.alphaDeg,
+    xCgNorm,
+    xCpNorm,
+    cmTotal
   };
 }
 
@@ -264,7 +291,7 @@ function addControlOutline(parent, geo) {
 }
 
 // Bina Penanda Pusat Graviti (CG) & 3 Paksi Putaran (Roll, Pitch, Yaw)
-function buildCGAndAxes(p, uav, airframe) {
+function buildCGAndAxes(p, uav, flight, airframe) {
   const halfSpan = p.spanMm / 2;
   const axisLenX = Math.max(130, p.spanMm * 0.58);
   const axisLenZ = halfSpan * 1.18;
@@ -282,11 +309,14 @@ function buildCGAndAxes(p, uav, airframe) {
     new THREE.MeshBasicMaterial({ color: '#0f172a', depthTest: false, transparent: true, opacity: 0.95 })
   );
   cgRing.renderOrder = 1000;
+  // Kedudukan CG tetap pada 20% kord (x = -0.05 * c dari AC 25%)
+  const cgOffsetX = (flight.xCgNorm - 0.25) * p.rootChordMm;
+  cgGroup.position.set(cgOffsetX, 0, 0);
   cgGroup.add(cgSphere, cgRing);
   airframe.add(cgGroup);
 
-  // Pusat Tekanan / Aerodinamik (CP) — sedikit di belakang CG (static margin stabil)
-  const cpOffsetX = p.rootChordMm * 0.12;
+  // Kedudukan CP Dinamik: bergerak mengikut kamber, α, Flaps & Stall
+  const cpOffsetX = (flight.xCpNorm - 0.25) * p.rootChordMm;
   const cpSphere = new THREE.Mesh(
     new THREE.SphereGeometry(4.4, 16, 12),
     new THREE.MeshBasicMaterial({ color: '#06b6d4', depthTest: false, transparent: true, opacity: 0.95 })
@@ -532,7 +562,7 @@ export function rebuildUAV3D(p, m, uav, flight, viewer, visible) {
   });
 
   // 5. Penanda CG + 3 Paksi Putaran (Roll, Pitch, Yaw)
-  buildCGAndAxes(p, uav, airframe);
+  buildCGAndAxes(p, uav, flight, airframe);
 
   // 6. Vektor Daya Tempatan pada Permukaan Kawalan (Momen Putaran mengelilingi CG)
   const elevDeg = uav.elevatorDeg || 0;

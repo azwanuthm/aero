@@ -174,6 +174,7 @@ function updateAll() {
   $('uavOutThrust').textContent = `${flight.dragTotalN.toFixed(2)} N`;
   $('uavOutPower').textContent = `${flight.powerReqW.toFixed(1)} W`;
   $('uavOutLD').textContent = flight.ldTotal.toFixed(1);
+  $('uavOutCGCP').textContent = `${Math.round(flight.xCgNorm * 100)}% / ${Math.round(flight.xCpNorm * 100)}% c`;
 
   const uBadge = $('uavStateBadge');
   uBadge.textContent = flight.flightState;
