@@ -43,8 +43,9 @@ export function createViewer(container) {
   const mountGroup = new THREE.Group();
   const cfdDomainGroup = new THREE.Group();
   const flowGroup = new THREE.Group();
+  const uavGroup = new THREE.Group();
 
-  scene.add(wingGroup, ribsGroup, vectorsGroup, mountGroup, cfdDomainGroup, flowGroup);
+  scene.add(wingGroup, ribsGroup, vectorsGroup, mountGroup, cfdDomainGroup, flowGroup, uavGroup);
 
   // Satah Keratan Rentas (memotong pada paksi Z = 0, iaitu tengah rentang)
   const clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
@@ -71,7 +72,7 @@ export function createViewer(container) {
 
   return {
     scene, camera, renderer, controls,
-    wingGroup, ribsGroup, vectorsGroup, mountGroup, cfdDomainGroup, flowGroup,
+    wingGroup, ribsGroup, vectorsGroup, mountGroup, cfdDomainGroup, flowGroup, uavGroup,
     setSectionCut, setCameraView
   };
 }

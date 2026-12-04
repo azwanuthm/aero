@@ -41,10 +41,11 @@
       <p class="text-[11px] text-slate-500">Ujian terowong angin, Lifting-Line 20-stesen &amp; eksport .STEP/.STL.</p>
     </div>
 
-    <!-- Penukar Workspace (2 Tab) -->
-    <div class="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200">
-      <button id="tabWing" class="rounded-lg bg-white py-1.5 text-xs font-extrabold text-blue-700 shadow-sm">1. Geometri Sayap</button>
-      <button id="tabMount" class="rounded-lg py-1.5 text-xs font-bold text-slate-600 hover:text-slate-900">2. Terowong &amp; CFD</button>
+    <!-- Penukar Workspace (3 Tab) -->
+    <div class="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200">
+      <button id="tabWing" class="rounded-lg bg-white py-1.5 text-[11px] font-extrabold text-blue-700 shadow-sm">1. Sayap</button>
+      <button id="tabMount" class="rounded-lg py-1.5 text-[11px] font-bold text-slate-600 hover:text-slate-900">2. CFD</button>
+      <button id="tabUAV" class="rounded-lg py-1.5 text-[11px] font-bold text-slate-600 hover:text-slate-900">3. Pesawat UAV</button>
     </div>
 
     <!-- WORKSPACE 1: SAYAP & ALIRAN -->
@@ -221,6 +222,74 @@
 
       <div class="space-y-1 text-[11px] font-medium text-slate-700 px-1">
         <label class="flex items-center gap-2 cursor-pointer"><input id="chkCfdDomain" type="checkbox" class="accent-blue-600" /> Papar Kotak Domain Aliran CFD</label>
+      </div>
+    </div>
+
+    <!-- WORKSPACE 3: INTEGRASI PESAWAT UAV (FIXED-WING 150g–500g) -->
+    <div id="wsUAV" class="hidden flex-col gap-3">
+      <!-- Fasa Penerbangan Pantas -->
+      <div class="rounded-xl bg-slate-50 p-2.5 border border-slate-200">
+        <div class="text-xs font-bold text-slate-700 mb-1.5">1. Senario Fasa Penerbangan</div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button data-phase="takeoff" class="phase-btn rounded-lg border border-slate-200 bg-white px-1.5 py-1.5 text-[10.5px] font-bold text-slate-700 hover:bg-blue-50 hover:border-blue-400">🛫 Berlepas</button>
+          <button data-phase="cruise" class="phase-btn rounded-lg border border-slate-200 bg-white px-1.5 py-1.5 text-[10.5px] font-bold text-slate-700 hover:bg-blue-50 hover:border-blue-400">✈ Luncuran</button>
+          <button data-phase="landing" class="phase-btn rounded-lg border border-slate-200 bg-white px-1.5 py-1.5 text-[10.5px] font-bold text-slate-700 hover:bg-blue-50 hover:border-blue-400">🛬 Mendarat</button>
+        </div>
+        <p id="phaseNote" class="mt-1.5 text-[10px] text-slate-600 leading-snug">Sayap daripada Tab 1 dipasang terus pada fiuslaj UAV. Laraskan berat &amp; kawalan untuk melihat kesan aerodinamik pada penerbangan sebenar.</p>
+      </div>
+
+      <!-- Berat & Keadaan Penerbangan -->
+      <div class="rounded-xl bg-blue-50/60 p-2.5 border border-blue-200/80 space-y-2">
+        <div class="text-xs font-bold text-blue-900">2. Berat UAV &amp; Kelajuan Terbang</div>
+        <div>
+          <div class="flex justify-between text-[11px]"><span>Berat Pesawat UAV (W):</span><strong id="valUavMass">220 g (2.16 N)</strong></div>
+          <input id="inpUavMass" type="range" min="150" max="500" step="10" value="220" class="w-full accent-blue-600" />
+        </div>
+        <div class="grid grid-cols-2 gap-1.5 text-[10.5px] font-mono bg-white rounded-lg p-2 border border-blue-100">
+          <div>V∞: <strong id="uavSyncV">22.0 m/s</strong></div>
+          <div>α: <strong id="uavSyncA">6.0°</strong></div>
+          <div>V_stall: <strong id="uavOutVstall" class="text-rose-600">0.0 m/s</strong></div>
+          <div>Margin: <strong id="uavOutMargin" class="text-emerald-600">+0%</strong></div>
+        </div>
+      </div>
+
+      <!-- Permukaan Kawalan (Control Surfaces) -->
+      <div class="rounded-xl border border-slate-200 p-2.5 space-y-2">
+        <div class="text-xs font-bold text-slate-800">3. Permukaan Kawalan (3 Paksi + Flaps)</div>
+        <div>
+          <div class="flex justify-between text-[11px]"><span class="text-emerald-700 font-semibold">Flaps (Kamber / Mendarat):</span><strong id="valFlaps">0°</strong></div>
+          <input id="inpFlaps" type="range" min="0" max="30" step="2" value="0" class="w-full accent-emerald-600" />
+        </div>
+        <div>
+          <div class="flex justify-between text-[11px]"><span class="text-amber-600 font-semibold">Aileron (Olengan / Roll):</span><strong id="valAileron">0°</strong></div>
+          <input id="inpAileron" type="range" min="-20" max="20" step="2" value="0" class="w-full accent-amber-500" />
+        </div>
+        <div>
+          <div class="flex justify-between text-[11px]"><span class="text-pink-600 font-semibold">Elevator (Anggukan / Pitch):</span><strong id="valElevator">0°</strong></div>
+          <input id="inpElevator" type="range" min="-20" max="20" step="2" value="0" class="w-full accent-pink-600" />
+        </div>
+        <div>
+          <div class="flex justify-between text-[11px]"><span class="text-violet-600 font-semibold">Rudder (Rewangan / Yaw):</span><strong id="valRudder">0°</strong></div>
+          <input id="inpRudder" type="range" min="-20" max="20" step="2" value="0" class="w-full accent-violet-600" />
+        </div>
+        <button id="btnResetCtrl" class="w-full rounded-lg border border-slate-300 bg-white py-1 text-[10.5px] font-bold text-slate-700 hover:bg-slate-50">Neutralkan Semua Kawalan (0°)</button>
+      </div>
+
+      <!-- Imbangan 4 Daya & Status Penerbangan -->
+      <div class="rounded-xl bg-slate-900 p-2.5 text-slate-100 font-mono text-[10.5px] space-y-1">
+        <div class="flex items-center justify-between border-b border-slate-700 pb-1 font-sans">
+          <span class="font-bold text-xs text-white">Imbangan 4 Daya UAV</span>
+          <span id="uavStateBadge" class="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[9.5px] font-bold text-emerald-300">CRUISE</span>
+        </div>
+        <div class="flex justify-between"><span class="text-slate-400">Lift (L) vs Weight (W)</span><span id="uavOutLW" class="text-emerald-300 font-bold">0.00 / 0.00 N</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Tujahan Perlu (T = D)</span><span id="uavOutThrust" class="text-sky-300 font-bold">0.00 N</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Kuasa Terbang (P = T·V)</span><span id="uavOutPower" class="text-amber-300 font-bold">0.0 W</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">L/D Pesawat Penuh</span><span id="uavOutLD" class="text-cyan-300 font-bold">0.0</span></div>
+      </div>
+
+      <!-- Amaran Pautan Aileron & Tip Stall -->
+      <div id="uavDiagBox" class="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[10.5px] leading-snug text-emerald-800 font-semibold">
+        ✓ Kawalan Aileron &amp; Aliran Stabil
       </div>
     </div>
   </aside>

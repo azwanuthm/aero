@@ -8,9 +8,9 @@ import { solveLLT, enforceConstraints, parseSeligDat, computePolarSweep } from '
 import { createViewer } from './viewer3D.js';
 import { rebuildWing3D } from './wingBuilder.js';
 import { rebuildMount3D } from './mountBuilder.js';
+import { computeUAVFlight, rebuildUAV3D } from './uavBuilder.js';
 import { drawCharts2D } from './charts2D.js';
 import { buildReportText, downloadHTMLReport } from './paramExporter.js';
-
 
 const $ = (id) => document.getElementById(id);
 const viewer = createViewer($('canvasWrap'));
@@ -43,6 +43,17 @@ function readState() {
     showCfdDomain: $('chkCfdDomain').checked
   };
   return enforceConstraints(rawP, rawM);
+}
+
+
+function readUAVState() {
+  return {
+    massG: Number($('inpUavMass').value),
+    flapsDeg: Number($('inpFlaps').value),
+    aileronDeg: Number($('inpAileron').value),
+    elevatorDeg: Number($('inpElevator').value),
+    rudderDeg: Number($('inpRudder').value)
+  };
 }
 
 function syncLabels(p, mount, m) {
@@ -139,16 +150,77 @@ function updateAll() {
   $('outEAR').textContent = `${res.oswaldE.toFixed(3)} / ${res.AR.toFixed(2)}`;
   $('outRe').textContent = Math.round(res.reMAC).toLocaleString();
 
+  const isUAV = activeWorkspace === 'uav';
+  const uav = readUAVState();
+  const flight = computeUAVFlight(p, res, uav);
+
+  // Sync label & metrik Tab 3 (Pesawat UAV)
+  $('valUavMass').textContent = `${uav.massG} g (${flight.weightN.toFixed(2)} N)`;
+  $('valFlaps').textContent = `${uav.flapsDeg}°`;
+  $('valAileron').textContent = `${uav.aileronDeg > 0 ? '+' : ''}${uav.aileronDeg}°`;
+  $('valElevator').textContent = `${uav.elevatorDeg > 0 ? '+' : ''}${uav.elevatorDeg}°`;
+  $('valRudder').textContent = `${uav.rudderDeg > 0 ? '+' : ''}${uav.rudderDeg}°`;
+  $('uavSyncV').textContent = `${p.airSpeed.toFixed(1)} m/s`;
+  $('uavSyncA').textContent = `${p.alphaDeg.toFixed(1)}°`;
+  $('uavOutVstall').textContent = `${flight.vStall.toFixed(1)} m/s`;
+  const mSign = flight.stallMarginPct >= 0 ? '+' : '';
+  $('uavOutMargin').textContent = `${mSign}${flight.stallMarginPct.toFixed(0)}%`;
+  $('uavOutMargin').className = flight.stallMarginPct >= 20 ? 'text-emerald-600' : (flight.stallMarginPct >= 0 ? 'text-amber-600' : 'text-rose-600');
+
+  $('uavOutLW').textContent = `${flight.liftTotalN.toFixed(2)} / ${flight.weightN.toFixed(2)} N`;
+  $('uavOutThrust').textContent = `${flight.dragTotalN.toFixed(2)} N`;
+  $('uavOutPower').textContent = `${flight.powerReqW.toFixed(1)} W`;
+  $('uavOutLD').textContent = flight.ldTotal.toFixed(1);
+
+  const uBadge = $('uavStateBadge');
+  uBadge.textContent = flight.flightState;
+  const badgeMap = {
+    emerald: 'rounded-full bg-emerald-500/20 px-2 py-0.5 text-[9.5px] font-bold text-emerald-300',
+    sky: 'rounded-full bg-sky-500/20 px-2 py-0.5 text-[9.5px] font-bold text-sky-300',
+    amber: 'rounded-full bg-amber-500/20 px-2 py-0.5 text-[9.5px] font-bold text-amber-300',
+    rose: 'rounded-full bg-rose-500/20 px-2 py-0.5 text-[9.5px] font-bold text-rose-300'
+  };
+  uBadge.className = badgeMap[flight.stateColor] || badgeMap.emerald;
+
+  const uDiag = $('uavDiagBox');
+  if (flight.isStalled) {
+    uDiag.className = 'rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-[10.5px] leading-snug text-rose-800 font-semibold';
+    uDiag.textContent = '⛔ STALL: Kelajuan di bawah V_stall atau α terlalu tinggi! Turunkan α, tambah kelajuan, atau turunkan Flaps.';
+  } else if (flight.aileronDegraded) {
+    uDiag.className = 'rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[10.5px] leading-snug text-amber-800 font-semibold';
+    uDiag.textContent = '⚠ AMARAN TIP STALL: Aliran di hujung sayap terganggu—kuasa kawalan Aileron (Roll) merosot! Tambah Washout di Tab 1.';
+  } else {
+    uDiag.className = 'rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[10.5px] leading-snug text-emerald-800 font-semibold';
+    uDiag.textContent = '✓ Kawalan Aileron, Elevator & Rudder responsif dalam julat aliran lancar.';
+  }
+
   rebuildWing3D(p, res, customAirfoilData, viewer, {
     showHeatmap: $('chkHeatmap').checked,
     showFlow: $('chkFlow').checked,
     showRibs: $('chkRibs').checked,
-    showVectors: $('chkVectors').checked
+    showVectors: !isUAV && $('chkVectors').checked
   });
 
+  // Segerakkan putaran Roll/Yaw sayap apabila dalam mod Tab 3 (Pesawat UAV)
+  if (isUAV) {
+    const rollRad = (uav.aileronDeg * 0.55 * Math.PI) / 180;
+    const yawRad = (-uav.rudderDeg * 0.45 * Math.PI) / 180;
+    viewer.wingGroup.rotation.x = rollRad;
+    viewer.wingGroup.rotation.y = yawRad;
+    viewer.ribsGroup.rotation.x = rollRad;
+    viewer.ribsGroup.rotation.y = yawRad;
+  } else {
+    viewer.wingGroup.rotation.x = 0;
+    viewer.wingGroup.rotation.y = 0;
+    viewer.ribsGroup.rotation.x = 0;
+    viewer.ribsGroup.rotation.y = 0;
+  }
+
   rebuildMount3D(p, mount, viewer, {
-    visible: mount.enableMount || activeWorkspace === 'mount'
+    visible: !isUAV && (mount.enableMount || activeWorkspace === 'mount')
   });
+
+  rebuildUAV3D(p, res, uav, flight, viewer, isUAV);
 
   drawCharts2D(p, res, customAirfoilData, $('canvasAirfoil'), $('canvasPolar'), $('canvasSpan'), $('stationBadge'), baselineA);
 }
@@ -171,19 +243,69 @@ $('btnClearBaseline').addEventListener('click', () => {
   updateAll();
 });
 
-// Penukar Workspace
+// Penukar Workspace (3 Tab: Sayap | CFD | Pesawat UAV)
 function switchWorkspace(ws) {
   activeWorkspace = ws;
   const isWing = ws === 'wing';
+  const isMount = ws === 'mount';
+  const isUAV = ws === 'uav';
+
   $('wsWing').classList.toggle('hidden', !isWing);
-  $('wsMount').classList.toggle('hidden', isWing);
-  $('wsMount').classList.toggle('flex', !isWing);
-  $('tabWing').className = isWing ? 'rounded-lg bg-white py-1.5 text-xs font-extrabold text-blue-700 shadow-sm' : 'rounded-lg py-1.5 text-xs font-bold text-slate-600';
-  $('tabMount').className = !isWing ? 'rounded-lg bg-white py-1.5 text-xs font-extrabold text-blue-700 shadow-sm' : 'rounded-lg py-1.5 text-xs font-bold text-slate-600';
+  $('wsMount').classList.toggle('hidden', !isMount);
+  $('wsMount').classList.toggle('flex', isMount);
+  $('wsUAV').classList.toggle('hidden', !isUAV);
+  $('wsUAV').classList.toggle('flex', isUAV);
+
+  const actCls = 'rounded-lg bg-white py-1.5 text-[11px] font-extrabold text-blue-700 shadow-sm';
+  const inactCls = 'rounded-lg py-1.5 text-[11px] font-bold text-slate-600 hover:text-slate-900';
+  $('tabWing').className = isWing ? actCls : inactCls;
+  $('tabMount').className = isMount ? actCls : inactCls;
+  $('tabUAV').className = isUAV ? actCls : inactCls;
+
   updateAll();
+  if (isUAV) viewer.setCameraView('iso', Number($('inpSpan').value) * 1.15);
 }
 $('tabWing').addEventListener('click', () => switchWorkspace('wing'));
 $('tabMount').addEventListener('click', () => switchWorkspace('mount'));
+$('tabUAV').addEventListener('click', () => switchWorkspace('uav'));
+
+// Butang Fasa Penerbangan (Berlepas / Luncuran / Mendarat)
+const PHASE_CFG = {
+  takeoff: {
+    speed: 17, alpha: 9.0, flaps: 14, elev: 8, ail: 0, rud: 0,
+    note: '🛫 Berlepas (Takeoff): Flaps separa (14°) + α tinggi (9°) menjana daya angkat melebihi berat (L > W) untuk mendaki.'
+  },
+  cruise: {
+    speed: 24, alpha: 4.5, flaps: 0, elev: 0, ail: 0, rud: 0,
+    note: '✈ Luncuran (Cruise): Beroperasi dekat puncak L/D tanpa flaps—seretan minimum dan paling jimat kuasa bateri.'
+  },
+  landing: {
+    speed: 13, alpha: 7.5, flaps: 28, elev: 6, ail: 0, rud: 0,
+    note: '🛬 Mendarat (Landing): Flaps penuh (28°) menurunkan V_stall supaya UAV boleh mendarat perlahan sambil seretan membantu membrek.'
+  }
+};
+document.querySelectorAll('.phase-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const cfg = PHASE_CFG[btn.dataset.phase];
+    if (!cfg) return;
+    $('inpSpeed').value = cfg.speed;
+    $('inpAlpha').value = cfg.alpha;
+    $('inpFlaps').value = cfg.flaps;
+    $('inpElevator').value = cfg.elev;
+    $('inpAileron').value = cfg.ail;
+    $('inpRudder').value = cfg.rud;
+    $('phaseNote').textContent = cfg.note;
+    updateAll();
+  });
+});
+
+$('btnResetCtrl').addEventListener('click', () => {
+  $('inpFlaps').value = 0;
+  $('inpAileron').value = 0;
+  $('inpElevator').value = 0;
+  $('inpRudder').value = 0;
+  updateAll();
+});
 
 // Pratetap
 function applyPreset(key) {
