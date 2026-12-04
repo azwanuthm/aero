@@ -93,7 +93,7 @@ export function computeUAVFlight(p, m, uav) {
     flightState,
     stateColor,
     aileronDegraded,
-    alphaEffUav: getEffectiveUavAlpha(p, uav)
+    alphaEffUav: p.alphaDeg
   };
 }
 
@@ -173,16 +173,17 @@ function buildTaperedWedgeGeo(chordIn, chordOut, thickIn, thickOut, len, sweepDe
   const z1 = len / 2;
   const te = 0.55;
 
-  // 6 bucu keratan: 3 di z0 (atas-engsel, bawah-engsel, ekor), 3 di z1
+  const x0 = -sweepDeltaX * 0.5;
+  const x1 = sweepDeltaX * 0.5;
   const v = [
-    [0, thickIn / 2, z0],
-    [0, -thickIn / 2, z0],
-    [chordIn, te / 2, z0],
-    [chordIn, -te / 2, z0],
-    [sweepDeltaX, thickOut / 2, z1],
-    [sweepDeltaX, -thickOut / 2, z1],
-    [sweepDeltaX + chordOut, te / 2, z1],
-    [sweepDeltaX + chordOut, -te / 2, z1]
+    [x0, thickIn / 2, z0],
+    [x0, -thickIn / 2, z0],
+    [x0 + chordIn, te / 2, z0],
+    [x0 + chordIn, -te / 2, z0],
+    [x1, thickOut / 2, z1],
+    [x1, -thickOut / 2, z1],
+    [x1 + chordOut, te / 2, z1],
+    [x1 + chordOut, -te / 2, z1]
   ];
 
   const pos = [];
@@ -269,18 +270,36 @@ function buildCGAndAxes(p, uav, airframe) {
   const axisLenZ = halfSpan * 1.18;
   const axisLenY = Math.max(70, p.spanMm * 0.34);
 
-  // Sfera CG di pusat (0, 0, 0) dengan jalur hitam/kuning
+  // Penanda CG (Pusat Graviti — Kuning/Hitam) & CP (Pusat Tekanan — Sian/Biru) dengan mod X-Ray (sentiasa kelihatan)
   const cgGroup = new THREE.Group();
   const cgSphere = new THREE.Mesh(
-    new THREE.SphereGeometry(4.2, 16, 12),
-    new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.3, metalness: 0.2 })
+    new THREE.SphereGeometry(5.2, 16, 12),
+    new THREE.MeshBasicMaterial({ color: '#facc15', depthTest: false, transparent: true, opacity: 0.95 })
   );
+  cgSphere.renderOrder = 999;
   const cgRing = new THREE.Mesh(
-    new THREE.TorusGeometry(5.5, 0.9, 10, 24),
-    new THREE.MeshBasicMaterial({ color: '#0f172a' })
+    new THREE.TorusGeometry(6.8, 1.2, 10, 24),
+    new THREE.MeshBasicMaterial({ color: '#0f172a', depthTest: false, transparent: true, opacity: 0.95 })
   );
+  cgRing.renderOrder = 1000;
   cgGroup.add(cgSphere, cgRing);
   airframe.add(cgGroup);
+
+  // Pusat Tekanan / Aerodinamik (CP) — sedikit di belakang CG (static margin stabil)
+  const cpOffsetX = p.rootChordMm * 0.12;
+  const cpSphere = new THREE.Mesh(
+    new THREE.SphereGeometry(4.4, 16, 12),
+    new THREE.MeshBasicMaterial({ color: '#06b6d4', depthTest: false, transparent: true, opacity: 0.95 })
+  );
+  cpSphere.position.set(cpOffsetX, 0, 0);
+  cpSphere.renderOrder = 999;
+  const cpRing = new THREE.Mesh(
+    new THREE.TorusGeometry(5.8, 1.0, 10, 24),
+    new THREE.MeshBasicMaterial({ color: '#1d4ed8', depthTest: false, transparent: true, opacity: 0.95 })
+  );
+  cpRing.position.set(cpOffsetX, 0, 0);
+  cpRing.renderOrder = 1000;
+  airframe.add(cpSphere, cpRing);
 
   const ailActive = Math.abs(uav.aileronDeg || 0) > 0.5;
   const elevActive = Math.abs(uav.elevatorDeg || 0) > 0.5;
@@ -494,8 +513,8 @@ export function rebuildUAV3D(p, m, uav, flight, viewer, visible) {
 
     // Garisan engsel gelap supaya potongan kelihatan kemas
     const hLineGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, t0 * 0.55, -len / 2),
-      new THREE.Vector3(swDelta, t1 * 0.55, len / 2)
+      new THREE.Vector3(-swDelta * 0.5, t0 * 0.55, -len / 2),
+      new THREE.Vector3(swDelta * 0.5, t1 * 0.55, len / 2)
     ]);
     pivot.add(new THREE.Line(hLineGeo, hingeMat));
     airframe.add(pivot);
