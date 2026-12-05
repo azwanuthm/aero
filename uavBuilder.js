@@ -21,8 +21,12 @@ function disposeGroup(group) {
     if (obj.children && obj.children.length > 0) disposeGroup(obj);
     if (obj.geometry) obj.geometry.dispose();
     if (obj.material) {
-      if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-      else obj.material.dispose();
+      if (Array.isArray(obj.material)) {
+        obj.material.forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });
+      } else {
+        if (obj.material.map) obj.material.map.dispose();
+        obj.material.dispose();
+      }
     }
   }
 }
@@ -383,8 +387,73 @@ function buildWindStreaks(p, uavGroup) {
   uavGroup.userData.windStreaks = lines;
 }
 
+
+// Penjana Label Terapung 3D (Floating HUD Callout ala Studio CAD) + Garisan Penunjuk
+function addFloatingLabel(parent, anchorPos, labelPos, title, subtitle, accentHex = '#38bdf8') {
+  // Garisan penunjuk halus + titik sauh
+  const lineGeo = new THREE.BufferGeometry().setFromPoints([anchorPos, labelPos]);
+  const lineMat = new THREE.LineBasicMaterial({ color: '#475569', transparent: true, opacity: 0.65 });
+  parent.add(new THREE.Line(lineGeo, lineMat));
+
+  const dot = new THREE.Mesh(
+    new THREE.SphereGeometry(2.0, 10, 8),
+    new THREE.MeshBasicMaterial({ color: accentHex })
+  );
+  dot.position.copy(anchorPos);
+  parent.add(dot);
+
+  // Lukis kad label gelap beresolusi tinggi pada Canvas 2D
+  const canvas = document.createElement('canvas');
+  canvas.width = 440;
+  canvas.height = 104;
+  const ctx = canvas.getContext('2d');
+
+  // Latar belakang bulat gelap (Slate-900)
+  const r = 16;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+  ctx.beginPath();
+  ctx.moveTo(r, 4);
+  ctx.lineTo(canvas.width - r, 4);
+  ctx.quadraticCurveTo(canvas.width - 4, 4, canvas.width - 4, r);
+  ctx.lineTo(canvas.width - 4, canvas.height - r);
+  ctx.quadraticCurveTo(canvas.width - 4, canvas.height - 4, canvas.width - r, canvas.height - 4);
+  ctx.lineTo(r, canvas.height - 4);
+  ctx.quadraticCurveTo(4, canvas.height - 4, 4, canvas.height - r);
+  ctx.lineTo(4, r);
+  ctx.quadraticCurveTo(4, 4, r, 4);
+  ctx.closePath();
+  ctx.fill();
+
+  // Jalur aksen warna di kiri kad
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(10, 14, 7, canvas.height - 28);
+
+  // Sempadan halus
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Teks Baris 1 (Tajuk) & Baris 2 (Nilai Dinamik)
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = 'bold 24px Inter, Segoe UI, sans-serif';
+  ctx.fillText(title, 28, 42);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 27px Consolas, monospace';
+  ctx.fillText(subtitle, 28, 80);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  const spMat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  const sprite = new THREE.Sprite(spMat);
+  sprite.position.copy(labelPos);
+  sprite.scale.set(78, 18.5, 1);
+  sprite.renderOrder = 1001;
+  parent.add(sprite);
+}
+
 // Bina Model 3D Pesawat UAV Penuh
-export function rebuildUAV3D(p, m, uav, flight, viewer, visible) {
+export function rebuildUAV3D(p, m, uav, flight, viewer, visible, opts = {}) {
   const { uavGroup } = viewer;
   disposeGroup(uavGroup);
   uavGroup.userData.propPivot = null;
@@ -411,7 +480,15 @@ export function rebuildUAV3D(p, m, uav, flight, viewer, visible) {
   const noseX = -p.rootChordMm * 1.05;
   const tailX = noseX + fuseLen;
 
-  const fuseMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.32, metalness: 0.12 });
+  const isTrans = opts.transparentFuse !== false;
+  const fuseMat = new THREE.MeshStandardMaterial({
+    color: isTrans ? '#cbd5e1' : '#f1f5f9',
+    roughness: 0.25,
+    metalness: 0.12,
+    transparent: isTrans,
+    opacity: isTrans ? 0.34 : 1.0,
+    depthWrite: !isTrans
+  });
   const accentMat = new THREE.MeshStandardMaterial({ color: '#1e3a8a', roughness: 0.35, metalness: 0.2 });
   const tailMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.4, metalness: 0.1 });
   const hingeMat = new THREE.LineBasicMaterial({ color: '#0f172a', transparent: true, opacity: 0.65 });
@@ -428,6 +505,16 @@ export function rebuildUAV3D(p, m, uav, flight, viewer, visible) {
   // Pelana Sayap (Wing Saddle / Fairing) menyatukan pangkal sayap dengan fiuslaj
   const fairingGeo = buildWingFairing(p, fuseR);
   airframe.add(new THREE.Mesh(fairingGeo, fuseMat));
+  if (isTrans) {
+    airframe.add(new THREE.LineSegments(
+      new THREE.EdgesGeometry(fuseGeo, 28),
+      new THREE.LineBasicMaterial({ color: '#64748b', transparent: true, opacity: 0.28 })
+    ));
+    airframe.add(new THREE.LineSegments(
+      new THREE.EdgesGeometry(fairingGeo, 20),
+      new THREE.LineBasicMaterial({ color: '#475569', transparent: true, opacity: 0.38 })
+    ));
+  }
 
   // Kanopi kokpit licin terbenam
   const canopyGeo = new THREE.SphereGeometry(fuseR * 0.78, 20, 14);
@@ -627,6 +714,49 @@ export function rebuildUAV3D(p, m, uav, flight, viewer, visible) {
   uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(p.rootChordMm * 0.55, 0, 0), dragLen, 0xef4444, 10, 6));
   uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(noseX - fuseR * 1.3, -fuseR * 0.16, 0), dragLen, 0x0284c7, 10, 6));
 
-  // 8. Garisan Aliran Angin Dinamik
+  // 8. Label Terapung 3D (Floating HUD Callouts untuk P&P Pelajar)
+  const liftAccent = flight.isStalled ? '#f43f5e' : (flight.flightState.includes('MENDAKI') ? '#38bdf8' : '#10b981');
+  addFloatingLabel(
+    uavGroup,
+    new THREE.Vector3(0, liftLen * 0.75, 0),
+    new THREE.Vector3(-42, Math.max(78, liftLen + 18), -32),
+    `LIFT & STATUS (${flight.flightState.split(' ')[0]})`,
+    `L=${flight.liftTotalN.toFixed(2)}N | W=${flight.weightN.toFixed(2)}N`,
+    liftAccent
+  );
+
+  const cgX = (flight.xCgNorm - 0.25) * p.rootChordMm;
+  const cpX = (flight.xCpNorm - 0.25) * p.rootChordMm;
+  addFloatingLabel(
+    airframe,
+    new THREE.Vector3(cpX, 4, 0),
+    new THREE.Vector3(cgX + 35, 58, 35),
+    'KESTABILAN CG vs CP',
+    `CG ${Math.round(flight.xCgNorm * 100)}% | CP ${Math.round(flight.xCpNorm * 100)}% c`,
+    '#facc15'
+  );
+
+  const tipZ = halfSpan * 0.82;
+  const tipSw = getLocalSweepMm(0.82, p);
+  const tipDih = getLocalDihedralMm(0.82, p);
+  addFloatingLabel(
+    airframe,
+    new THREE.Vector3(tipSw + p.rootChordMm * 0.35, tipDih, -tipZ),
+    new THREE.Vector3(tipSw - 18, tipDih + 36, -tipZ - 34),
+    flight.aileronDegraded ? '⚠ AMARAN TIP STALL' : 'KAWALAN SAYAP',
+    `FLAP ${uav.flapsDeg}° | AIL ${uav.aileronDeg > 0 ? '+' : ''}${uav.aileronDeg}°`,
+    flight.aileronDegraded ? '#f43f5e' : '#f59e0b'
+  );
+
+  addFloatingLabel(
+    airframe,
+    new THREE.Vector3(tailX, vHeight * 0.65, 0),
+    new THREE.Vector3(tailX + 26, vHeight + 34, 24),
+    'KAWALAN EKOR (PITCH/YAW)',
+    `ELEV ${uav.elevatorDeg > 0 ? '+' : ''}${uav.elevatorDeg}° | RUD ${uav.rudderDeg > 0 ? '+' : ''}${uav.rudderDeg}°`,
+    '#ec4899'
+  );
+
+  // 9. Garisan Aliran Angin Dinamik
   buildWindStreaks(p, uavGroup);
 }

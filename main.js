@@ -230,9 +230,10 @@ function updateAll() {
     uavCutout: isUAV
   });
 
-  // Segerakkan putaran YZX (Yaw, Pitch, Roll) sayap dengan fiuslaj UAV secara tepat
+  // Segerakkan putaran YZX (Yaw, Pitch, Roll) sayap, ribs & aliran udara (vortex) dengan fiuslaj UAV secara tepat
   viewer.wingGroup.rotation.order = 'YZX';
   viewer.ribsGroup.rotation.order = 'YZX';
+  viewer.flowGroup.rotation.order = 'YZX';
   if (isUAV) {
     const rollRad = (-uav.aileronDeg * 0.65 * Math.PI) / 180;
     const yawRad = (-uav.rudderDeg * 0.50 * Math.PI) / 180;
@@ -240,18 +241,24 @@ function updateAll() {
     viewer.wingGroup.rotation.y = yawRad;
     viewer.ribsGroup.rotation.x = rollRad;
     viewer.ribsGroup.rotation.y = yawRad;
+    viewer.flowGroup.rotation.x = rollRad;
+    viewer.flowGroup.rotation.y = yawRad;
   } else {
     viewer.wingGroup.rotation.x = 0;
     viewer.wingGroup.rotation.y = 0;
     viewer.ribsGroup.rotation.x = 0;
     viewer.ribsGroup.rotation.y = 0;
+    viewer.flowGroup.rotation.x = 0;
+    viewer.flowGroup.rotation.y = 0;
   }
 
   rebuildMount3D(pEval, mount, viewer, {
     visible: !isUAV && (mount.enableMount || activeWorkspace === 'mount')
   });
 
-  rebuildUAV3D(pEval, res, uav, flight, viewer, isUAV);
+  rebuildUAV3D(pEval, res, uav, flight, viewer, isUAV, {
+    transparentFuse: $('chkTransparent') ? $('chkTransparent').checked : true
+  });
 
   drawCharts2D(pEval, res, customAirfoilData, $('canvasAirfoil'), $('canvasPolar'), $('canvasSpan'), $('stationBadge'), baselineA);
 }
