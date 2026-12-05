@@ -203,3 +203,82 @@ export function drawCharts2D(p, m, customData, canvasAirfoil, canvasPolar, canva
     ctx.fillText('Hujung (100%)', W - 66, H - 4);
   }
 }
+
+
+// Graf 2D Khusus Modul 4: Beban Sayap (Load Factor n) & Kelajuan Stall (V_stall) vs Sudut Bank (φ)
+export function drawDynamicsChart2D(p, d, canvasSpan) {
+  if (!canvasSpan) return;
+  const ctx = canvasSpan.getContext('2d');
+  const W = canvasSpan.width, H = canvasSpan.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const padL = 28, padR = 26, padT = 16, padB = 18;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+
+  const maxPhi = 70;
+  const maxN = 3.0;
+  const xOf = (phi) => padL + (phi / maxPhi) * plotW;
+  const yOfN = (n) => H - padB - (Math.min(maxN, n) / maxN) * plotH;
+
+  // Paksi
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(padL, padT);
+  ctx.lineTo(padL, H - padB);
+  ctx.lineTo(W - padR, H - padB);
+  ctx.stroke();
+
+  // Garis rujukan 2G (60 deg)
+  ctx.strokeStyle = '#fecaca';
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.moveTo(padL, yOfN(2.0));
+  ctx.lineTo(W - padR, yOfN(2.0));
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Lengkung Load Factor n = 1 / cos(phi)
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let phi = 0; phi <= maxPhi; phi += 2) {
+    const n = 1 / Math.cos((phi * Math.PI) / 180);
+    const px = xOf(phi), py = yOfN(n);
+    if (phi === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  // Lengkung V_stall_bank / V_stall_1G = sqrt(n)
+  ctx.strokeStyle = '#e11d48';
+  ctx.setLineDash([4, 2]);
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let phi = 0; phi <= maxPhi; phi += 2) {
+    const ratio = Math.sqrt(1 / Math.cos((phi * Math.PI) / 180));
+    const px = xOf(phi), py = yOfN(ratio);
+    if (phi === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Titik operasi semasa
+  const curPhi = Math.min(maxPhi, Math.abs(d.bankDeg));
+  ctx.fillStyle = d.isAccelStall ? '#e11d48' : '#10b981';
+  ctx.beginPath();
+  ctx.arc(xOf(curPhi), yOfN(d.loadFactorN), 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.font = 'bold 8.5px Inter, sans-serif';
+  ctx.fillStyle = '#d97706';
+  ctx.fillText('— G-Force (n)', padL + 2, 11);
+  ctx.fillStyle = '#e11d48';
+  ctx.fillText('-- V_stall/V_s0', padL + 72, 11);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillText(`${d.loadFactorN.toFixed(1)}G`, W - 30, 11);
+  ctx.fillStyle = '#64748b';
+  ctx.fillText('0°', padL, H - 4);
+  ctx.fillText('60° (2G)', xOf(60) - 20, H - 4);
+}

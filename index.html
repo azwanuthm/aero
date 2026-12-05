@@ -17,23 +17,35 @@
   <!-- Kanvas 3D Skrin Penuh -->
   <div id="canvasWrap"></div>
 
-  <!-- Bar Kamera & Pemeriksaan Atas Tengah -->
-  <div class="fixed top-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 rounded-full bg-white/92 px-2.5 py-1.5 shadow-lg backdrop-blur-md border border-slate-200/90">
-    <button data-view="iso" class="view-btn rounded-full px-3 py-1 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700">Isometrik</button>
-    <button data-view="front" class="view-btn rounded-full px-3 py-1 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700">Depan</button>
-    <button data-view="side" class="view-btn rounded-full px-3 py-1 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700">Sisi</button>
-    <button data-view="top" class="view-btn rounded-full px-3 py-1 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700">Atas</button>
-    <button data-view="rear" class="view-btn rounded-full px-3 py-1 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700">Belakang</button>
-    <span class="h-4 w-px bg-slate-200 mx-1"></span>
-    <label class="flex items-center gap-1.5 px-2 text-xs font-bold text-slate-700 cursor-pointer">
-      <input id="chkLabels3D" type="checkbox" checked class="accent-blue-600" /> Label 3D
-    </label>
-    <label class="flex items-center gap-1.5 px-2 text-xs font-bold text-slate-700 cursor-pointer">
-      <input id="chkTransparent" type="checkbox" checked class="accent-blue-600" /> Lutsinar
-    </label>
-    <label class="flex items-center gap-1.5 px-2 text-xs font-bold text-slate-700 cursor-pointer">
-      <input id="chkSectionCut" type="checkbox" class="accent-blue-600" /> Keratan
-    </label>
+  <!-- Bar Kamera & Kawalan Visualisasi Atas Tengah (2 Baris Kemas) -->
+  <div class="fixed top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5">
+    <div class="flex items-center gap-1 rounded-full bg-white/92 px-2.5 py-1.5 shadow-lg backdrop-blur-md border border-slate-200/90">
+      <button data-view="iso" class="view-btn rounded-full px-3 py-1 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700">Isometrik</button>
+      <button data-view="front" class="view-btn rounded-full px-3 py-1 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700">Depan</button>
+      <button data-view="side" class="view-btn rounded-full px-3 py-1 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700">Sisi</button>
+      <button data-view="top" class="view-btn rounded-full px-3 py-1 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700">Atas</button>
+      <button data-view="rear" class="view-btn rounded-full px-3 py-1 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700">Belakang</button>
+      <span class="h-4 w-px bg-slate-200 mx-1"></span>
+      <label class="flex items-center gap-1.5 px-2 text-xs font-bold text-slate-700 cursor-pointer">
+        <input id="chkLabels3D" type="checkbox" checked class="accent-blue-600" /> Label 3D
+      </label>
+      <label class="flex items-center gap-1.5 px-2 text-xs font-bold text-slate-700 cursor-pointer">
+        <input id="chkTransparent" type="checkbox" checked class="accent-blue-600" /> Lutsinar
+      </label>
+      <label class="flex items-center gap-1.5 px-2 text-xs font-bold text-slate-700 cursor-pointer">
+        <input id="chkSectionCut" type="checkbox" class="accent-blue-600" /> Keratan
+      </label>
+    </div>
+    <div class="flex items-center gap-2.5 rounded-full bg-white/90 px-3.5 py-1 shadow-md backdrop-blur-md border border-slate-200/80 text-[11px] font-semibold text-slate-700">
+      <label class="flex items-center gap-1 cursor-pointer"><input id="chkHeatmap" type="checkbox" checked class="accent-blue-600" /> Peta C<sub>L</sub></label>
+      <div id="heatmapLegend" class="flex items-center gap-1 pr-1">
+        <div class="h-2 w-14 rounded-full" style="background: linear-gradient(90deg, #2563eb 0%, #06b6d4 45%, #f59e0b 78%, #e11d48 100%);"></div>
+      </div>
+      <label class="flex items-center gap-1 cursor-pointer"><input id="chkFlow" type="checkbox" checked class="accent-blue-600" /> Aliran &amp; Vortex</label>
+      <label class="flex items-center gap-1 cursor-pointer"><input id="chkRibs" type="checkbox" checked class="accent-blue-600" /> Ribs</label>
+      <label class="flex items-center gap-1 cursor-pointer"><input id="chkVectors" type="checkbox" checked class="accent-blue-600" /> Vektor &amp; α</label>
+      <label class="flex items-center gap-1 cursor-pointer"><input id="chkLiftCurtain" type="checkbox" class="accent-blue-600" /> Tirai c·C<sub>L</sub></label>
+    </div>
   </div>
 
   <!-- Panel Kawalan Kiri -->
@@ -47,11 +59,12 @@
       <p class="text-[11px] text-slate-500">Ujian terowong angin, Lifting-Line 20-stesen &amp; eksport .STEP/.STL.</p>
     </div>
 
-    <!-- Penukar Workspace (3 Tab) -->
-    <div class="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200">
-      <button id="tabWing" class="rounded-lg bg-white py-1.5 text-[11px] font-extrabold text-blue-700 shadow-sm">1. Sayap</button>
-      <button id="tabMount" class="rounded-lg py-1.5 text-[11px] font-bold text-slate-600 hover:text-slate-900">2. CFD</button>
-      <button id="tabUAV" class="rounded-lg py-1.5 text-[11px] font-bold text-slate-600 hover:text-slate-900">3. Pesawat UAV</button>
+    <!-- Penukar Workspace (4 Tab) -->
+    <div class="grid grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200">
+      <button id="tabWing" class="rounded-lg bg-white py-1.5 text-[10.5px] font-extrabold text-blue-700 shadow-sm">1. Sayap</button>
+      <button id="tabMount" class="rounded-lg py-1.5 text-[10.5px] font-bold text-slate-600 hover:text-slate-900">2. CFD</button>
+      <button id="tabUAV" class="rounded-lg py-1.5 text-[10.5px] font-bold text-slate-600 hover:text-slate-900">3. UAV</button>
+      <button id="tabDyn" class="rounded-lg py-1.5 text-[10.5px] font-bold text-slate-600 hover:text-slate-900">4. Dinamik</button>
     </div>
 
     <!-- WORKSPACE 1: SAYAP & ALIRAN -->
@@ -155,21 +168,7 @@
       <!-- Kotak Diagnostik -->
       <div id="diagBox" class="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[10.5px] leading-snug space-y-1"></div>
 
-      <!-- Paparan Visual Fizikal -->
-      <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-1.5 text-[11px] font-medium text-slate-700">
-        <div class="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">Visualisasi Fizik 3D</div>
-        <label class="flex items-center gap-2 cursor-pointer"><input id="chkHeatmap" type="checkbox" checked class="accent-blue-600" /> Peta Warna 3D (Zon C<sub>L</sub> &amp; Stall)</label>
-        <div id="heatmapLegend" class="pl-5 pb-1">
-          <div class="h-2 w-full rounded-full" style="background: linear-gradient(90deg, #2563eb 0%, #06b6d4 45%, #f59e0b 78%, #e11d48 100%);"></div>
-          <div class="flex justify-between text-[9.5px] text-slate-500 font-semibold mt-0.5">
-            <span>Lancar</span><span>Beban Tinggi</span><span class="text-rose-600">Stall</span>
-          </div>
-        </div>
-        <label class="flex items-center gap-2 cursor-pointer"><input id="chkFlow" type="checkbox" checked class="accent-blue-600" /> Garisan Arus &amp; Pusaran Hujung (Vortex)</label>
-        <label class="flex items-center gap-2 cursor-pointer"><input id="chkRibs" type="checkbox" checked class="accent-blue-600" /> Papar Keratan Bilah (Ribs)</label>
-        <label class="flex items-center gap-2 cursor-pointer"><input id="chkVectors" type="checkbox" checked class="accent-blue-600" /> Vektor Aliran, Busur α, Lift &amp; Drag</label>
-        <label class="flex items-center gap-2 cursor-pointer"><input id="chkLiftCurtain" type="checkbox" class="accent-blue-600" /> Tirai Taburan Angkatan 3D (c·C<sub>L</sub>)</label>
-      </div>
+
 
       <!-- Eksport CAD & Laporan -->
       <div class="pt-2 border-t border-slate-200 space-y-1.5">
@@ -304,6 +303,53 @@
       <!-- Amaran Pautan Aileron & Tip Stall -->
       <div id="uavDiagBox" class="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[10.5px] leading-snug text-emerald-800 font-semibold">
         ✓ Kawalan Aileron &amp; Aliran Stabil
+      </div>
+    </div>
+
+    <!-- WORKSPACE 4: DINAMIK PENERBANGAN (MANUVER 3-DOF) -->
+    <div id="wsDyn" class="hidden flex-col gap-3">
+      <div class="rounded-xl bg-slate-50 p-2.5 border border-slate-200">
+        <div class="text-xs font-bold text-slate-700 mb-1.5">1. Senario Manuver Berpandu</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button data-maneuver="levelTurn" class="maneuver-btn rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10.5px] font-bold text-slate-700 hover:bg-blue-50 hover:border-blue-400">↺ Belok Mendatar</button>
+          <button data-maneuver="bankDive" class="maneuver-btn rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10.5px] font-bold text-slate-700 hover:bg-blue-50 hover:border-blue-400">↘ Bank Dive</button>
+          <button data-maneuver="glide" class="maneuver-btn rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10.5px] font-bold text-slate-700 hover:bg-blue-50 hover:border-blue-400">〰 Luncuran (0% T)</button>
+          <button data-maneuver="accelStall" class="maneuver-btn rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10.5px] font-bold text-rose-700 hover:bg-rose-50 hover:border-rose-400">⚠ Accel. Stall</button>
+        </div>
+        <p id="dynNote" class="mt-1.5 text-[10px] text-slate-600 leading-snug">Dipacu terus oleh ciri sayap Tab 1. Ubah sudut Bank (φ) untuk melihat pecahan daya angkat L·cosφ (menegak) &amp; L·sinφ (memusat).</p>
+      </div>
+
+      <div class="rounded-xl border border-slate-200 p-2.5 space-y-2">
+        <div class="text-xs font-bold text-slate-800">2. Kawalan Manuver</div>
+        <div>
+          <div class="flex justify-between text-[11px]"><span>Sudut Sendeng / Bank (φ):</span><strong id="valBank">30°</strong></div>
+          <input id="inpBank" type="range" min="-65" max="65" step="5" value="30" class="w-full accent-amber-500" />
+        </div>
+        <div>
+          <div class="flex justify-between text-[11px]"><span>Tujahan Enjin (Throttle):</span><strong id="valThrottle">60%</strong></div>
+          <input id="inpThrottle" type="range" min="0" max="100" step="5" value="60" class="w-full accent-sky-600" />
+        </div>
+        <label class="flex items-center gap-2 text-[11px] font-bold text-blue-800 cursor-pointer pt-0.5">
+          <input id="chkHoldAlt" type="checkbox" checked class="accent-blue-600" /> Kekalkan Ketinggian (Tarik Elevator Auto)
+        </label>
+        <p class="text-[9.5px] text-slate-500 leading-snug">💡 Nyah-tanda pilihan di atas semasa menyendeng untuk melihat punca fizikal <strong>Bank Dive</strong> (L·cosφ &lt; W).</p>
+      </div>
+
+      <div class="rounded-xl bg-slate-900 p-2.5 text-slate-100 font-mono text-[10.5px] space-y-1">
+        <div class="flex items-center justify-between border-b border-slate-700 pb-1 font-sans">
+          <span class="font-bold text-xs text-white">Pecahan Daya &amp; Dinamik</span>
+          <span id="dynStateBadge" class="rounded-full bg-sky-500/20 px-2 py-0.5 text-[9.5px] font-bold text-sky-300">LEVEL TURN</span>
+        </div>
+        <div class="flex justify-between"><span class="text-slate-400">Beban Sayap (G-Force, n)</span><span id="dynOutG" class="text-amber-300 font-bold">1.15 G</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">L·cosφ (Atas) vs W (Bawah)</span><span id="dynOutVert" class="text-sky-300 font-bold">2.16 / 2.16 N</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Daya Memusat (L·sinφ)</span><span id="dynOutHoriz" class="text-amber-300 font-bold">1.25 N</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">V_stall (1G ➔ Bank)</span><span id="dynOutVstall" class="text-rose-300 font-bold">10.0 ➔ 10.7 m/s</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Jejari Belokan (R)</span><span id="dynOutRadius" class="text-emerald-300 font-bold">85 m</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Kadar Naik / Turun</span><span id="dynOutClimb" class="text-cyan-300 font-bold">+0.0 m/s</span></div>
+      </div>
+
+      <div id="dynDiagBox" class="rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-[10px] leading-snug text-emerald-800 font-semibold">
+        ✓ Belokan terselaras (Coordinated Turn: Rudder mengimbangi Adverse Yaw secara automatik supaya β = 0°).
       </div>
     </div>
   </aside>

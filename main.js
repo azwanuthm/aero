@@ -9,7 +9,8 @@ import { createViewer } from './viewer3D.js';
 import { rebuildWing3D } from './wingBuilder.js';
 import { rebuildMount3D } from './mountBuilder.js';
 import { getEffectiveUavAlpha, computeUAVFlight, rebuildUAV3D } from './uavBuilder.js';
-import { drawCharts2D } from './charts2D.js';
+import { drawCharts2D, drawDynamicsChart2D } from './charts2D.js';
+import { computeFlightDynamics, rebuildDynamics3D } from './flightDynamics.js';
 import { buildReportText, downloadHTMLReport } from './paramExporter.js';
 
 const $ = (id) => document.getElementById(id);
@@ -46,6 +47,14 @@ function readState() {
   return enforceConstraints(rawP, rawM);
 }
 
+
+function readDynState() {
+  return {
+    bankDeg: Number($('inpBank').value),
+    throttlePct: Number($('inpThrottle').value),
+    holdAlt: $('chkHoldAlt').checked
+  };
+}
 
 function readUAVState() {
   return {
@@ -127,7 +136,10 @@ function renderBaselineDelta(curM) {
 function updateAll() {
   const { p, m: mount } = readState();
   const isUAV = activeWorkspace === 'uav';
+  const isDyn = activeWorkspace === 'dyn';
+  const isAircraft = isUAV || isDyn;
   const uav = readUAVState();
+  const dyn = readDynState();
 
   // Dalam Tab 3, Elevator secara fizikal mengubah sudut Pitch & α efektif sayap!
   const pEval = isUAV ? { ...p, alphaDeg: getEffectiveUavAlpha(p, uav) } : p;
@@ -225,17 +237,52 @@ function updateAll() {
   const showLabels3D = $('chkLabels3D') ? $('chkLabels3D').checked : true;
   const showLiftCurtain = $('chkLiftCurtain') ? $('chkLiftCurtain').checked : false;
 
+  const dynRes = computeFlightDynamics(pEval, res, uav, dyn);
+
+  // Sync UI Modul 4 (Dinamik Penerbangan)
+  $('valBank').textContent = `${dyn.bankDeg > 0 ? '+' : ''}${dyn.bankDeg}°`;
+  $('valThrottle').textContent = `${dyn.throttlePct}%`;
+  $('dynOutG').textContent = `${dynRes.loadFactorN.toFixed(2)} G`;
+  $('dynOutVert').textContent = `${dynRes.liftVertN.toFixed(2)} / ${dynRes.weightN.toFixed(2)} N`;
+  $('dynOutHoriz').textContent = `${Math.abs(dynRes.liftHorizN).toFixed(2)} N`;
+  $('dynOutVstall').textContent = `${dynRes.vStall1G.toFixed(1)} ➔ ${dynRes.vStallBank.toFixed(1)} m/s`;
+  $('dynOutRadius').textContent = Number.isFinite(dynRes.turnRadiusM) ? `${dynRes.turnRadiusM.toFixed(0)} m (${dynRes.turnRateDegS.toFixed(1)}°/s)` : '∞ (Lurus)';
+  $('dynOutClimb').textContent = `${dynRes.climbRateMs >= 0 ? '+' : ''}${dynRes.climbRateMs.toFixed(1)} m/s (${dynRes.gammaDeg >= 0 ? '+' : ''}${dynRes.gammaDeg.toFixed(1)}°)`;
+
+  const dBadge = $('dynStateBadge');
+  dBadge.textContent = dynRes.statusText;
+  const dBadgeMap = {
+    emerald: 'rounded-full bg-emerald-500/20 px-2 py-0.5 text-[9.5px] font-bold text-emerald-300',
+    sky: 'rounded-full bg-sky-500/20 px-2 py-0.5 text-[9.5px] font-bold text-sky-300',
+    cyan: 'rounded-full bg-cyan-500/20 px-2 py-0.5 text-[9.5px] font-bold text-cyan-300',
+    amber: 'rounded-full bg-amber-500/20 px-2 py-0.5 text-[9.5px] font-bold text-amber-300',
+    rose: 'rounded-full bg-rose-500/20 px-2 py-0.5 text-[9.5px] font-bold text-rose-300'
+  };
+  dBadge.className = dBadgeMap[dynRes.statusColor] || dBadgeMap.sky;
+
+  const dDiag = $('dynDiagBox');
+  if (dynRes.isAccelStall) {
+    dDiag.className = 'rounded-xl border border-rose-200 bg-rose-50 p-2 text-[10px] leading-snug text-rose-800 font-semibold';
+    dDiag.textContent = `⛔ ACCELERATED STALL: Pada Bank ${Math.abs(dyn.bankDeg)}° (${dynRes.loadFactorN.toFixed(2)}G), V_stall naik ke ${dynRes.vStallBank.toFixed(1)} m/s melebihi kelajuan semasa (${pEval.airSpeed.toFixed(1)} m/s)! Kurangkan sudut Bank atau tambah kelajuan.`;
+  } else if (!dyn.holdAlt && dynRes.isTurning) {
+    dDiag.className = 'rounded-xl border border-amber-200 bg-amber-50 p-2 text-[10px] leading-snug text-amber-800 font-semibold';
+    dDiag.textContent = `↘ BANK DIVE: L·cosφ (${dynRes.liftVertN.toFixed(2)} N) < W (${dynRes.weightN.toFixed(2)} N). Pesawat menjunam (${dynRes.climbRateMs.toFixed(1)} m/s) dan graviti menariknya memecut ke hadapan!`;
+  } else {
+    dDiag.className = 'rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-[10px] leading-snug text-emerald-800 font-semibold';
+    dDiag.textContent = '✓ Belokan terselaras (Coordinated Turn: Rudder mengimbangi Adverse Yaw secara automatik supaya β = 0°).';
+  }
+
   rebuildWing3D(pEval, res, customAirfoilData, viewer, {
     showHeatmap: $('chkHeatmap').checked,
     showFlow: $('chkFlow').checked,
     showRibs: $('chkRibs').checked,
-    showVectors: !isUAV && $('chkVectors').checked,
-    uavCutout: isUAV,
-    showLabels3D: !isUAV && activeWorkspace === 'wing' && showLabels3D,
+    showVectors: !isAircraft && $('chkVectors').checked,
+    uavCutout: isAircraft,
+    showLabels3D: !isAircraft && activeWorkspace === 'wing' && showLabels3D,
     showLiftCurtain: activeWorkspace === 'wing' && showLiftCurtain
   });
 
-  // Segerakkan putaran YZX (Yaw, Pitch, Roll) sayap, ribs & aliran udara (vortex) dengan fiuslaj UAV secara tepat
+  // Segerakkan putaran YZX (Yaw, Pitch, Roll) sayap, ribs & aliran udara dengan pesawat (Tab 3 & Tab 4)
   viewer.wingGroup.rotation.order = 'YZX';
   viewer.ribsGroup.rotation.order = 'YZX';
   viewer.flowGroup.rotation.order = 'YZX';
@@ -248,6 +295,12 @@ function updateAll() {
     viewer.ribsGroup.rotation.y = yawRad;
     viewer.flowGroup.rotation.x = rollRad;
     viewer.flowGroup.rotation.y = yawRad;
+  } else if (isDyn) {
+    const bankRollRad = (-dyn.bankDeg * Math.PI) / 180;
+    const pitchDynRad = -((pEval.alphaDeg + dynRes.gammaDeg * 0.6) * Math.PI) / 180;
+    viewer.wingGroup.rotation.set(bankRollRad, 0, pitchDynRad);
+    viewer.ribsGroup.rotation.set(bankRollRad, 0, pitchDynRad);
+    viewer.flowGroup.rotation.set(bankRollRad, 0, 0);
   } else {
     viewer.wingGroup.rotation.x = 0;
     viewer.wingGroup.rotation.y = 0;
@@ -262,12 +315,30 @@ function updateAll() {
     visible: activeWorkspace === 'mount' && mount.enableMount
   });
 
-  rebuildUAV3D(pEval, res, uav, flight, viewer, isUAV, {
+  // Di Tab 4, paparkan model pesawat UAV condong mengikut sudut Bank & Gamma, tanpa label UAV bertindih
+  const uavForRender = isDyn ? {
+    ...uav,
+    aileronDeg: dyn.bankDeg / 0.65,
+    elevatorDeg: dyn.holdAlt ? Math.min(18, Math.abs(dyn.bankDeg) * 0.22) : 0,
+    rudderDeg: 0,
+    flapsDeg: 0
+  } : uav;
+  const flightForRender = isDyn ? {
+    ...flight,
+    alphaEffUav: pEval.alphaDeg + dynRes.gammaDeg * 0.6
+  } : flight;
+
+  rebuildUAV3D(pEval, res, uavForRender, flightForRender, viewer, isAircraft, {
     transparentFuse: $('chkTransparent') ? $('chkTransparent').checked : true,
-    showLabels3D
+    showLabels3D: isUAV && showLabels3D
   });
 
+  rebuildDynamics3D(pEval, dynRes, viewer, isDyn, showLabels3D);
+
   drawCharts2D(pEval, res, customAirfoilData, $('canvasAirfoil'), $('canvasPolar'), $('canvasSpan'), $('stationBadge'), baselineA);
+  if (isDyn) {
+    drawDynamicsChart2D(pEval, dynRes, $('canvasSpan'));
+  }
 }
 
 // Kunci / Padam Rujukan A (Perbandingan A vs B)
@@ -288,31 +359,68 @@ $('btnClearBaseline').addEventListener('click', () => {
   updateAll();
 });
 
-// Penukar Workspace (3 Tab: Sayap | CFD | Pesawat UAV)
+// Penukar Workspace (4 Tab: Sayap | CFD | UAV | Dinamik)
 function switchWorkspace(ws) {
   activeWorkspace = ws;
   const isWing = ws === 'wing';
   const isMount = ws === 'mount';
   const isUAV = ws === 'uav';
+  const isDyn = ws === 'dyn';
 
   $('wsWing').classList.toggle('hidden', !isWing);
   $('wsMount').classList.toggle('hidden', !isMount);
   $('wsMount').classList.toggle('flex', isMount);
   $('wsUAV').classList.toggle('hidden', !isUAV);
   $('wsUAV').classList.toggle('flex', isUAV);
+  $('wsDyn').classList.toggle('hidden', !isDyn);
+  $('wsDyn').classList.toggle('flex', isDyn);
 
-  const actCls = 'rounded-lg bg-white py-1.5 text-[11px] font-extrabold text-blue-700 shadow-sm';
-  const inactCls = 'rounded-lg py-1.5 text-[11px] font-bold text-slate-600 hover:text-slate-900';
+  const actCls = 'rounded-lg bg-white py-1.5 text-[10.5px] font-extrabold text-blue-700 shadow-sm';
+  const inactCls = 'rounded-lg py-1.5 text-[10.5px] font-bold text-slate-600 hover:text-slate-900';
   $('tabWing').className = isWing ? actCls : inactCls;
   $('tabMount').className = isMount ? actCls : inactCls;
   $('tabUAV').className = isUAV ? actCls : inactCls;
+  $('tabDyn').className = isDyn ? actCls : inactCls;
 
   updateAll();
-  if (isUAV) viewer.setCameraView('iso', Number($('inpSpan').value) * 1.15);
+  if (isUAV || isDyn) viewer.setCameraView('iso', Number($('inpSpan').value) * 1.25);
 }
 $('tabWing').addEventListener('click', () => switchWorkspace('wing'));
 $('tabMount').addEventListener('click', () => switchWorkspace('mount'));
 $('tabUAV').addEventListener('click', () => switchWorkspace('uav'));
+$('tabDyn').addEventListener('click', () => switchWorkspace('dyn'));
+
+// Butang 4 Senario Manuver Berpandu (Modul 4)
+const MANEUVER_CFG = {
+  levelTurn: {
+    bank: 45, throttle: 75, holdAlt: true, speed: 22,
+    note: '↺ Belok Mendatar (45°): Elevator ditarik untuk mengekalkan L·cosφ = W. Perhatikan beban sayap melonjak ke 1.41G dan jejari belokan mengecil.'
+  },
+  bankDive: {
+    bank: 45, throttle: 55, holdAlt: false, speed: 22,
+    note: '↘ Bank Dive (45°): Menyendeng tanpa menarik Elevator menyebabkan L·cosφ < W — pesawat menjunam sambil graviti memecutkan halaju.'
+  },
+  glide: {
+    bank: 0, throttle: 0, holdAlt: false, speed: 20,
+    note: '〰 Luncuran Tanpa Enjin (0% Throttle): Tiada tujahan — sudut luncuran ditentukan terus oleh kecekapan L/D sayap daripada Tab 1.'
+  },
+  accelStall: {
+    bank: 60, throttle: 65, holdAlt: true, speed: 14,
+    note: '⚠ Accelerated Stall (60°, 2.0G): Pada kelajuan sederhana (14 m/s), membelok tajam melonjakkan V_stall sebanyak +41% melepasi kelajuan semasa!'
+  }
+};
+document.querySelectorAll('.maneuver-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const cfg = MANEUVER_CFG[btn.dataset.maneuver];
+    if (!cfg) return;
+    $('inpBank').value = cfg.bank;
+    $('inpThrottle').value = cfg.throttle;
+    $('chkHoldAlt').checked = cfg.holdAlt;
+    $('inpSpeed').value = cfg.speed;
+    $('dynNote').textContent = cfg.note;
+    updateAll();
+  });
+});
 
 // Butang Fasa Penerbangan (Berlepas / Luncuran / Mendarat)
 const PHASE_CFG = {
