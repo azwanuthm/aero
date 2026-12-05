@@ -4,7 +4,6 @@
 // - Permukaan Kawalan Baji Tirus (Flaps, Aileron, Elevator, Rudder) sepadan dengan sweep/taper/dihedral
 // - Pautan Fizik: Elevator -> Pitch Hidung -> Sudut Serangan Efektif (α_eff)
 // - Penanda CG + 3 Paksi Putaran (Roll, Pitch, Yaw) + Vektor Daya Kawalan + Aliran Angin Dinamik
-
 import * as THREE from 'three';
 import {
   AIRFOIL_DB,
@@ -715,7 +714,8 @@ export function rebuildUAV3D(p, m, uav, flight, viewer, visible, opts = {}) {
   uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(p.rootChordMm * 0.55, 0, 0), dragLen, 0xef4444, 10, 6));
   uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(noseX - fuseR * 1.3, -fuseR * 0.16, 0), dragLen, 0x0284c7, 10, 6));
 
-  // 8. Label Terapung 3D (Floating HUD Callouts untuk P&P Pelajar)
+  // 8. Label Terapung 3D (Floating HUD Callouts — kawal dengan toggle Label 3D)
+  if (opts.showLabels3D !== false) {
   const liftAccent = flight.isStalled ? '#f43f5e' : (flight.flightState.includes('MENDAKI') ? '#38bdf8' : '#10b981');
   addFloatingLabel(
     uavGroup,
@@ -757,6 +757,7 @@ export function rebuildUAV3D(p, m, uav, flight, viewer, visible, opts = {}) {
     `ELEV ${uav.elevatorDeg > 0 ? '+' : ''}${uav.elevatorDeg}° | RUD ${uav.rudderDeg > 0 ? '+' : ''}${uav.rudderDeg}°`,
     '#ec4899'
   );
+  }
 
   // 9. Garisan Aliran Angin Dinamik
   buildWindStreaks(p, uavGroup);

@@ -26,12 +26,14 @@
     <button data-view="rear" class="view-btn rounded-full px-3 py-1 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700">Belakang</button>
     <span class="h-4 w-px bg-slate-200 mx-1"></span>
     <label class="flex items-center gap-1.5 px-2 text-xs font-bold text-slate-700 cursor-pointer">
+      <input id="chkLabels3D" type="checkbox" checked class="accent-blue-600" /> Label 3D
+    </label>
+    <label class="flex items-center gap-1.5 px-2 text-xs font-bold text-slate-700 cursor-pointer">
       <input id="chkTransparent" type="checkbox" checked class="accent-blue-600" /> Lutsinar
     </label>
     <label class="flex items-center gap-1.5 px-2 text-xs font-bold text-slate-700 cursor-pointer">
       <input id="chkSectionCut" type="checkbox" class="accent-blue-600" /> Keratan
     </label>
-    <a href="./panduan.html" target="_blank" class="ml-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100">Panduan LLT ↗</a>
   </div>
 
   <!-- Panel Kawalan Kiri -->
@@ -165,7 +167,8 @@
         </div>
         <label class="flex items-center gap-2 cursor-pointer"><input id="chkFlow" type="checkbox" checked class="accent-blue-600" /> Garisan Arus &amp; Pusaran Hujung (Vortex)</label>
         <label class="flex items-center gap-2 cursor-pointer"><input id="chkRibs" type="checkbox" checked class="accent-blue-600" /> Papar Keratan Bilah (Ribs)</label>
-        <label class="flex items-center gap-2 cursor-pointer"><input id="chkVectors" type="checkbox" checked class="accent-blue-600" /> Vektor Aliran, Lift (Hijau) &amp; Drag (Merah)</label>
+        <label class="flex items-center gap-2 cursor-pointer"><input id="chkVectors" type="checkbox" checked class="accent-blue-600" /> Vektor Aliran, Busur α, Lift &amp; Drag</label>
+        <label class="flex items-center gap-2 cursor-pointer"><input id="chkLiftCurtain" type="checkbox" class="accent-blue-600" /> Tirai Taburan Angkatan 3D (c·C<sub>L</sub>)</label>
       </div>
 
       <!-- Eksport CAD & Laporan -->

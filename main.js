@@ -222,12 +222,17 @@ function updateAll() {
     uDiag.textContent = '✓ Kawalan Aileron, Elevator & Rudder responsif dalam julat aliran lancar.';
   }
 
+  const showLabels3D = $('chkLabels3D') ? $('chkLabels3D').checked : true;
+  const showLiftCurtain = $('chkLiftCurtain') ? $('chkLiftCurtain').checked : false;
+
   rebuildWing3D(pEval, res, customAirfoilData, viewer, {
     showHeatmap: $('chkHeatmap').checked,
     showFlow: $('chkFlow').checked,
     showRibs: $('chkRibs').checked,
     showVectors: !isUAV && $('chkVectors').checked,
-    uavCutout: isUAV
+    uavCutout: isUAV,
+    showLabels3D: !isUAV && activeWorkspace === 'wing' && showLabels3D,
+    showLiftCurtain: activeWorkspace === 'wing' && showLiftCurtain
   });
 
   // Segerakkan putaran YZX (Yaw, Pitch, Roll) sayap, ribs & aliran udara (vortex) dengan fiuslaj UAV secara tepat
@@ -252,12 +257,14 @@ function updateAll() {
     viewer.flowGroup.rotation.y = 0;
   }
 
+  // Tab 1 bersih tanpa Sting Mount — pemegang hanya muncul di Tab 2 (Terowong & CFD)
   rebuildMount3D(pEval, mount, viewer, {
-    visible: !isUAV && (mount.enableMount || activeWorkspace === 'mount')
+    visible: activeWorkspace === 'mount' && mount.enableMount
   });
 
   rebuildUAV3D(pEval, res, uav, flight, viewer, isUAV, {
-    transparentFuse: $('chkTransparent') ? $('chkTransparent').checked : true
+    transparentFuse: $('chkTransparent') ? $('chkTransparent').checked : true,
+    showLabels3D
   });
 
   drawCharts2D(pEval, res, customAirfoilData, $('canvasAirfoil'), $('canvasPolar'), $('canvasSpan'), $('stationBadge'), baselineA);
@@ -535,6 +542,15 @@ function animate() {
       const speedFactor = (vAir / 22.0) * 3.2;
       vortices.forEach((v) => {
         v.rotation.x += v.userData.spinDir * (1.2 + v.userData.vortexStrength) * speedFactor * dt;
+      });
+    }
+    // Animasi partikel aliran bergerak di sepanjang garisan arus (Tab 1 & Tab 3)
+    const beads = viewer.flowGroup.userData.flowBeads;
+    if (beads && beads.length > 0) {
+      const baseRate = (vAir / 22.0) * 0.42;
+      beads.forEach((b) => {
+        b.t = (b.t + baseRate * (b.stalled ? 0.65 : 1.0) * dt) % 1.0;
+        b.mesh.position.copy(b.curve.getPointAt(b.t));
       });
     }
     // Animasi putaran propeller hidung & garisan angin dinamik (Tab 3 UAV)
