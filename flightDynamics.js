@@ -116,8 +116,12 @@ export function computeFlightDynamics(p, m, uav, dyn) {
   const isAccelStall = vAir < vStallBank * 1.01;
   const stallMarginPct = ((vAir - vStallBank) / Math.max(0.1, vStallBank)) * 100;
 
-  // Pekali daya angkat diperlukan & seretan penuh (termasuk seretan aruhan yang melonjak ~ n^2!)
+  // Pekali daya angkat diperlukan & sudut serangan efektif (alphaReqDeg) untuk menampung beban n-G
   const clReq = liftN / Math.max(1e-5, qInf * m.areaM2);
+  // Cerun daya angkat 3D (per darjah): a_3D ≈ (2π / (1 + 2/AR)) * (π/180)
+  const a3dPerDeg = ((2 * Math.PI) / (1 + 2 / Math.max(1.5, m.AR))) * (Math.PI / 180);
+  const alpha0Deg = Number.isFinite(m.alpha0Deg) ? m.alpha0Deg : 0;
+  const alphaReqDeg = Math.max(-6, Math.min(20, alpha0Deg + clReq / Math.max(0.03, a3dPerDeg)));
   const cd0Total = m.CD0 + 0.022; // + seretan parasit fiuslaj
   const cdiTurn = (clReq * clReq) / (Math.PI * Math.max(1.5, m.AR) * Math.max(0.4, m.oswaldE));
   const cdTotal = cd0Total + cdiTurn + (isAccelStall ? 0.09 : 0);
@@ -211,6 +215,7 @@ export function computeFlightDynamics(p, m, uav, dyn) {
     stallMarginPct,
     isAccelStall,
     clReq,
+    alphaReqDeg,
     ldEff,
     gammaDeg,
     gammaRad,
@@ -227,7 +232,9 @@ export function computeFlightDynamics(p, m, uav, dyn) {
 }
 
 // Bina Visualisasi 3D Modul 4: Pecahan Vektor Daya (L, L·cosφ, L·sinφ, W) + Jejak Laluan 3D Melengkung
-export function rebuildDynamics3D(p, d, viewer, visible, showLabels3D = true) {
+export function rebuildDynamics3D(p, d, viewer, visible, opts = {}) {
+  const showLabels3D = opts.showLabels3D !== false;
+  const showVectors = opts.showVectors !== false;
   const { dynGroup } = viewer;
   disposeGroup(dynGroup);
   if (!visible) return;
@@ -240,31 +247,26 @@ export function rebuildDynamics3D(p, d, viewer, visible, showLabels3D = true) {
 
   const origin = new THREE.Vector3(0, 4, 0);
 
-  // 1. Berat (Weight, W) — tegak ke bawah (Kelabu Gelap)
-  dynGroup.add(new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -4, 0), lenW, 0x334155, 11, 7));
-
-  // 2. Jumlah Daya Angkat (L) — condong mengikut sudut bank φ
-  // Konvensyen: bankDeg > 0 (Bank Kanan) -> sayap kanan (-Z) turun -> vektor Lift condong ke kanan (-Z)
   const liftDir = new THREE.Vector3(0, Math.cos(d.bankRad), -Math.sin(d.bankRad)).normalize();
-  dynGroup.add(new THREE.ArrowHelper(liftDir, origin, lenL, d.isAccelStall ? 0xe11d48 : 0x10b981, 13, 8));
 
-  // 3. Pecahan Vektor L·cos(φ) (Menegak) & L·sin(φ) (Daya Memusat Mendatar) apabila wujud sudut bank
-  if (Math.abs(d.bankDeg) >= 2) {
-    // L·cos(φ) menegak ke atas (Biru Sian)
-    dynGroup.add(new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), origin, lenLv, 0x0ea5e9, 10, 6));
+  // 1–3. Vektor Pecahan Daya (W, L, L·cosφ, L·sinφ) — dikawal oleh kotak semak 'Vektor & α'
+  if (showVectors) {
+    dynGroup.add(new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -4, 0), lenW, 0x334155, 11, 7));
+    dynGroup.add(new THREE.ArrowHelper(liftDir, origin, lenL, d.isAccelStall ? 0xe11d48 : 0x10b981, 13, 8));
 
-    // L·sin(φ) mendatar ke arah pusat belokan (Oren)
-    const horizDir = new THREE.Vector3(0, 0, d.bankDeg > 0 ? -1 : 1);
-    const topLv = new THREE.Vector3(0, 4 + lenLv, 0);
-    dynGroup.add(new THREE.ArrowHelper(horizDir, topLv, lenLh, 0xf59e0b, 10, 6));
+    if (Math.abs(d.bankDeg) >= 2) {
+      dynGroup.add(new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), origin, lenLv, 0x0ea5e9, 10, 6));
+      const horizDir = new THREE.Vector3(0, 0, d.bankDeg > 0 ? -1 : 1);
+      const topLv = new THREE.Vector3(0, 4 + lenLv, 0);
+      dynGroup.add(new THREE.ArrowHelper(horizDir, topLv, lenLh, 0xf59e0b, 10, 6));
 
-    // Garisan putus-putus melengkapkan segi empat daya
-    const tipL = origin.clone().addScaledVector(liftDir, lenL);
-    const dashGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, 4, tipL.z),
-      tipL
-    ]);
-    dynGroup.add(new THREE.Line(dashGeo, new THREE.LineBasicMaterial({ color: '#94a3b8', transparent: true, opacity: 0.45 })));
+      const tipL = origin.clone().addScaledVector(liftDir, lenL);
+      const dashGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 4, tipL.z),
+        tipL
+      ]);
+      dynGroup.add(new THREE.Line(dashGeo, new THREE.LineBasicMaterial({ color: '#94a3b8', transparent: true, opacity: 0.45 })));
+    }
   }
 
   // 4. Jejak Laluan Penerbangan Jangkaan (Garis Putus-Putus 3D + Anak Panah Arah)

@@ -286,11 +286,17 @@ function updateAll() {
     dDiag.textContent = '✓ Belokan terselaras (Coordinated Turn: Rudder mengimbangi Adverse Yaw secara automatik supaya β = 0°).';
   }
 
-  rebuildWing3D(pEval, res, customAirfoilData, viewer, {
+  // Di Tab 4 (Dinamik), kira semula taburan CL sayap pada sudut serangan efektif (alphaReqDeg) bagi beban n-G sebenar
+  // supaya peta warna 3D (CL contour) berubah secara realistik daripada Biru -> Oren -> Merah (Accelerated Stall)
+  const pWingVis = isDyn ? { ...pEval, alphaDeg: dynRes.alphaReqDeg } : pEval;
+  const resWingVis = isDyn ? solveLLT(pWingVis, customAirfoilData) : res;
+  const showVectors = $('chkVectors') ? $('chkVectors').checked : true;
+
+  rebuildWing3D(pWingVis, resWingVis, customAirfoilData, viewer, {
     showHeatmap: $('chkHeatmap').checked,
     showFlow: $('chkFlow').checked,
     showRibs: $('chkRibs').checked,
-    showVectors: !isAircraft && $('chkVectors').checked,
+    showVectors: !isAircraft && showVectors,
     uavCutout: isAircraft,
     showLabels3D: !isAircraft && activeWorkspace === 'wing' && showLabels3D,
     showLiftCurtain: activeWorkspace === 'wing' && showLiftCurtain
@@ -346,14 +352,14 @@ function updateAll() {
   rebuildUAV3D(pEval, res, uavForRender, flightForRender, viewer, isAircraft, {
     transparentFuse: $('chkTransparent') ? $('chkTransparent').checked : true,
     showLabels3D: isUAV && showLabels3D,
-    showForces: isUAV,
+    showForces: isUAV && showVectors,
     overrideRollRad: isDyn ? (-dyn.bankDeg * Math.PI) / 180 : undefined,
     overrideYawRad: isDyn ? 0 : undefined
   });
 
-  rebuildDynamics3D(pEval, dynRes, viewer, isDyn, showLabels3D);
+  rebuildDynamics3D(pEval, dynRes, viewer, isDyn, { showLabels3D, showVectors });
 
-  drawCharts2D(pEval, res, customAirfoilData, $('canvasAirfoil'), $('canvasPolar'), $('canvasSpan'), $('stationBadge'), baselineA);
+  drawCharts2D(pWingVis, resWingVis, customAirfoilData, $('canvasAirfoil'), $('canvasPolar'), $('canvasSpan'), $('stationBadge'), baselineA);
   if (isDyn) {
     drawDynamicsChart2D(pEval, dynRes, $('canvasSpan'));
   }
