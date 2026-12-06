@@ -128,47 +128,68 @@ export function computeFlightDynamics(p, m, uav, dyn) {
   const maxThrustN = weightN * 0.65;
   const thrustN = (throttlePct / 100) * maxThrustN;
 
-  // Sudut laluan penerbangan (Flight Path Angle γ):
-  // - Dari imbangan tujahan vs seretan: sin(γ_thrust) = (T - D) / W
-  // - Tambahan junaman jika !holdAlt & wujud sudut bank (L*cos(phi) < W)
-  let sinGamma = (thrustN - dragN) / Math.max(0.1, weightN);
-  if (!holdAlt && absBankRad > 0.02) {
-    const netVertDeficit = (weightN - liftVertN) / weightN;
-    sinGamma -= netVertDeficit * 0.85;
-  }
-  sinGamma = Math.max(-0.55, Math.min(0.45, sinGamma));
-  const gammaRad = Math.asin(sinGamma);
-  const gammaDeg = (gammaRad * 180) / Math.PI;
-  const climbRateMs = vAir * sinGamma; // Positif = mendaki, Negatif = menjunam (sink rate)
-
   // Jejari belokan sebenar (R = V^2 / (g * tan(phi))) & Kadar Belokan (deg/s)
   const tanPhi = Math.tan(absBankRad);
   const isTurning = absBankRad > 0.02;
   const turnRadiusM = isTurning ? (vAir * vAir) / (G_ACCEL * tanPhi) : Infinity;
   const turnRateDegS = isTurning ? ((G_ACCEL * tanPhi) / vAir) * (180 / Math.PI) : 0;
 
-  // Anggaran pecutan halaju (m/s^2) jika tidak seimbang (positif = memecut dalam dive, negatif = perlahan dalam climb/turn)
-  const accelMs2 = ((thrustN - dragN) / massKg) - G_ACCEL * sinGamma * 0.35;
+  // Sudut laluan penerbangan (Flight Path Angle γ):
+  // - Jika holdAlt = true: ketinggian dikunci tepat pada 0.0° (Level Flight / Level Turn);
+  //   lebihan tujahan (T - D) menukar halaju mendatar (pecutan/nyahpecutan), bukan mendaki.
+  // - Jika holdAlt = false: γ ditentukan oleh (T - D)/W dan defisit daya angkat menegak semasa bank.
+  let sinGamma = 0;
+  if (!holdAlt) {
+    sinGamma = (thrustN - dragN) / Math.max(0.1, weightN);
+    if (isTurning) {
+      const netVertDeficit = (weightN - liftVertN) / weightN;
+      sinGamma -= netVertDeficit * 0.85;
+    }
+    sinGamma = Math.max(-0.55, Math.min(0.45, sinGamma));
+  }
+  const gammaRad = Math.asin(sinGamma);
+  const gammaDeg = (gammaRad * 180) / Math.PI;
+  const climbRateMs = vAir * sinGamma; // 0.0 m/s bila holdAlt = true
+
+  // Pecutan halaju mendatar/sepanjang laluan (m/s^2)
+  const accelMs2 = holdAlt
+    ? (thrustN - dragN) / massKg
+    : ((thrustN - dragN) / massKg) - G_ACCEL * sinGamma * 0.35;
+
+  // Tindak balas permukaan kawalan ekor (Elevator & Rudder) yang realistik secara fizikal:
+  // - Elevator (+ = tarik naik): ditarik kuat mengikut (n - 1) semasa Level Turn untuk mengekalkan L·cosφ = W;
+  //   kekal 0° (neutral) semasa Bank Dive; pelarasan trim kecil semasa glide/climb.
+  let elevatorCmdDeg = 0;
+  if (holdAlt && isTurning) {
+    elevatorCmdDeg = Math.min(20, (loadFactorN - 1.0) * 18.0);
+  } else if (!holdAlt && throttlePct <= 5) {
+    elevatorCmdDeg = 2.0; // Trim ringan untuk kekalkan kelajuan luncuran terbaik
+  }
+  // - Rudder (+ = tolak kanan): digerakkan ke arah belokan untuk melawan Adverse Yaw (Coordinated Turn)
+  const rudderCmdDeg = isTurning ? Math.max(-14, Math.min(14, bankDeg * 0.22)) : 0;
 
   // Status manuver
-  let statusText = 'LUNCURAN MENDATAR';
+  let statusText = 'TERBANG MENDATAR';
   let statusColor = 'emerald';
   if (isAccelStall) {
     statusText = '⛔ ACCELERATED STALL';
     statusColor = 'rose';
-  } else if (!holdAlt && isTurning && climbRateMs < -0.5) {
-    statusText = 'BANK DIVE (MENJUNAM)';
-    statusColor = 'amber';
   } else if (holdAlt && isTurning) {
     statusText = `LEVEL TURN (${loadFactorN.toFixed(2)}G)`;
     statusColor = 'sky';
+  } else if (holdAlt && !isTurning) {
+    statusText = accelMs2 > 0.3 ? 'MENDATAR (MEMECUT)' : (accelMs2 < -0.3 ? 'MENDATAR (PERLAHAN)' : 'TERBANG MENDATAR');
+    statusColor = 'emerald';
+  } else if (!holdAlt && isTurning && climbRateMs < -0.15) {
+    statusText = 'BANK DIVE (MENJUNAM)';
+    statusColor = 'amber';
   } else if (throttlePct <= 5) {
     statusText = `GLIDE (L/D ≈ ${ldEff.toFixed(1)})`;
     statusColor = 'cyan';
-  } else if (climbRateMs > 0.4) {
+  } else if (climbRateMs > 0.3) {
     statusText = 'MENDAKI (CLIMB)';
     statusColor = 'sky';
-  } else if (climbRateMs < -0.4) {
+  } else if (climbRateMs < -0.3) {
     statusText = 'MENURUN (DESCENT)';
     statusColor = 'amber';
   }
@@ -198,6 +219,8 @@ export function computeFlightDynamics(p, m, uav, dyn) {
     turnRateDegS,
     isTurning,
     accelMs2,
+    elevatorCmdDeg,
+    rudderCmdDeg,
     statusText,
     statusColor
   };

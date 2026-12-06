@@ -469,8 +469,8 @@ export function rebuildUAV3D(p, m, uav, flight, viewer, visible, opts = {}) {
   // Roll (X): aileronDeg > 0 -> Roll Kanan (sayap kanan -Z turun) -> rotation.x negatif
   // Yaw (Y): rudderDeg > 0 -> Yaw Kanan (hidung -X ke kanan -Z) -> rotation.y negatif
   const alphaEffRad = (flight.alphaEffUav * Math.PI) / 180;
-  const rollRad = (-(uav.aileronDeg || 0) * 0.65 * Math.PI) / 180;
-  const yawRad = (-(uav.rudderDeg || 0) * 0.50 * Math.PI) / 180;
+  const rollRad = opts.overrideRollRad !== undefined ? opts.overrideRollRad : (-(uav.aileronDeg || 0) * 0.65 * Math.PI) / 180;
+  const yawRad = opts.overrideYawRad !== undefined ? opts.overrideYawRad : (-(uav.rudderDeg || 0) * 0.50 * Math.PI) / 180;
   airframe.rotation.set(rollRad, yawRad, -alphaEffRad);
   uavGroup.add(airframe);
 

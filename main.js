@@ -248,6 +248,11 @@ function updateAll() {
   $('dynOutVstall').textContent = `${dynRes.vStall1G.toFixed(1)} ➔ ${dynRes.vStallBank.toFixed(1)} m/s`;
   $('dynOutRadius').textContent = Number.isFinite(dynRes.turnRadiusM) ? `${dynRes.turnRadiusM.toFixed(0)} m (${dynRes.turnRateDegS.toFixed(1)}°/s)` : '∞ (Lurus)';
   $('dynOutClimb').textContent = `${dynRes.climbRateMs >= 0 ? '+' : ''}${dynRes.climbRateMs.toFixed(1)} m/s (${dynRes.gammaDeg >= 0 ? '+' : ''}${dynRes.gammaDeg.toFixed(1)}°)`;
+  if ($('dynOutTail')) {
+    const eStr = `${dynRes.elevatorCmdDeg >= 0 ? '+' : ''}${dynRes.elevatorCmdDeg.toFixed(1)}°`;
+    const rStr = `${dynRes.rudderCmdDeg >= 0 ? '+' : ''}${dynRes.rudderCmdDeg.toFixed(1)}°`;
+    $('dynOutTail').textContent = `${eStr} / ${rStr}`;
+  }
 
   const dBadge = $('dynStateBadge');
   dBadge.textContent = dynRes.statusText;
@@ -264,9 +269,18 @@ function updateAll() {
   if (dynRes.isAccelStall) {
     dDiag.className = 'rounded-xl border border-rose-200 bg-rose-50 p-2 text-[10px] leading-snug text-rose-800 font-semibold';
     dDiag.textContent = `⛔ ACCELERATED STALL: Pada Bank ${Math.abs(dyn.bankDeg)}° (${dynRes.loadFactorN.toFixed(2)}G), V_stall naik ke ${dynRes.vStallBank.toFixed(1)} m/s melebihi kelajuan semasa (${pEval.airSpeed.toFixed(1)} m/s)! Kurangkan sudut Bank atau tambah kelajuan.`;
-  } else if (!dyn.holdAlt && dynRes.isTurning) {
+  } else if (!dyn.holdAlt && dynRes.isTurning && dynRes.climbRateMs < -0.15) {
     dDiag.className = 'rounded-xl border border-amber-200 bg-amber-50 p-2 text-[10px] leading-snug text-amber-800 font-semibold';
-    dDiag.textContent = `↘ BANK DIVE: L·cosφ (${dynRes.liftVertN.toFixed(2)} N) < W (${dynRes.weightN.toFixed(2)} N). Pesawat menjunam (${dynRes.climbRateMs.toFixed(1)} m/s) dan graviti menariknya memecut ke hadapan!`;
+    dDiag.textContent = `↘ BANK DIVE: Elevator neutral (0°) menyebabkan L·cosφ (${dynRes.liftVertN.toFixed(2)} N) < W (${dynRes.weightN.toFixed(2)} N). Pesawat menjunam (${dynRes.climbRateMs.toFixed(1)} m/s) dan memecut!`;
+  } else if (!dyn.holdAlt && dynRes.isTurning && dynRes.climbRateMs >= -0.15) {
+    dDiag.className = 'rounded-xl border border-sky-200 bg-sky-50 p-2 text-[10px] leading-snug text-sky-800 font-semibold';
+    dDiag.textContent = `ℹ Tujahan tinggi (${dyn.throttlePct}%) sedang mengimbangi kekurangan L·cosφ (${dynRes.liftVertN.toFixed(2)} N < W). Turunkan Throttle untuk melihat Bank Dive yang jelas.`;
+  } else if (dyn.holdAlt) {
+    const accNote = dynRes.accelMs2 > 0.35
+      ? `Lebihan tujahan (${dynRes.thrustN.toFixed(2)} N > D) sedang memecutkan halaju mendatar.`
+      : (dynRes.accelMs2 < -0.35 ? `Seretan melebihi tujahan (D > ${dynRes.thrustN.toFixed(2)} N) — halaju cenderung menyusut.` : 'Tujahan & seretan seimbang pada kelajuan mantap.');
+    dDiag.className = 'rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-[10px] leading-snug text-emerald-800 font-semibold';
+    dDiag.textContent = `✓ Ketinggian dikunci (0.0°): Elevator (${dynRes.elevatorCmdDeg >= 0 ? '+' : ''}${dynRes.elevatorCmdDeg.toFixed(1)}°) & Rudder (${dynRes.rudderCmdDeg >= 0 ? '+' : ''}${dynRes.rudderCmdDeg.toFixed(1)}°) aktif. ${accNote}`;
   } else {
     dDiag.className = 'rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-[10px] leading-snug text-emerald-800 font-semibold';
     dDiag.textContent = '✓ Belokan terselaras (Coordinated Turn: Rudder mengimbangi Adverse Yaw secara automatik supaya β = 0°).';
@@ -315,12 +329,13 @@ function updateAll() {
     visible: activeWorkspace === 'mount' && mount.enableMount
   });
 
-  // Di Tab 4, paparkan model pesawat UAV condong mengikut sudut Bank & Gamma, tanpa label UAV bertindih
+  // Di Tab 4, paparkan model pesawat UAV condong mengikut sudut Bank & Gamma sebenar,
+  // dengan tindak balas realistik Aileron (tahan bank ringan), Elevator (tarik naik bila holdAlt) & Rudder (lawan adverse yaw)
   const uavForRender = isDyn ? {
     ...uav,
-    aileronDeg: dyn.bankDeg / 0.65,
-    elevatorDeg: dyn.holdAlt ? Math.min(18, Math.abs(dyn.bankDeg) * 0.22) : 0,
-    rudderDeg: 0,
+    aileronDeg: Math.max(-10, Math.min(10, dyn.bankDeg * 0.14)),
+    elevatorDeg: dynRes.elevatorCmdDeg,
+    rudderDeg: dynRes.rudderCmdDeg,
     flapsDeg: 0
   } : uav;
   const flightForRender = isDyn ? {
@@ -331,7 +346,9 @@ function updateAll() {
   rebuildUAV3D(pEval, res, uavForRender, flightForRender, viewer, isAircraft, {
     transparentFuse: $('chkTransparent') ? $('chkTransparent').checked : true,
     showLabels3D: isUAV && showLabels3D,
-    showForces: isUAV
+    showForces: isUAV,
+    overrideRollRad: isDyn ? (-dyn.bankDeg * Math.PI) / 180 : undefined,
+    overrideYawRad: isDyn ? 0 : undefined
   });
 
   rebuildDynamics3D(pEval, dynRes, viewer, isDyn, showLabels3D);
