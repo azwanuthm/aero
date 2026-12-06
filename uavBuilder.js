@@ -703,16 +703,18 @@ export function rebuildUAV3D(p, m, uav, flight, viewer, visible, opts = {}) {
     airframe.add(new THREE.ArrowHelper(fDir, new THREE.Vector3(tailX, vHeight * 0.5, 0), fLen, 0x8b5cf6, 9, 5.5));
   }
 
-  // 7. Vektor 4 Daya Penerbangan Utama (Lift, Weight, Thrust, Drag) dalam koordinat dunia
+  // 7. Vektor 4 Daya Penerbangan Utama (Lift, Weight, Thrust, Drag) — disembunyikan di Tab 4 supaya tidak bertindih dengan pecahan daya Dinamik
   const scaleForce = 22;
   const liftLen = Math.max(18, Math.min(125, Math.abs(flight.liftTotalN) * scaleForce));
   const weightLen = Math.max(18, Math.min(125, flight.weightN * scaleForce));
   const dragLen = Math.max(16, Math.min(105, flight.dragTotalN * scaleForce * 2.4));
 
-  uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(0, flight.liftTotalN >= 0 ? 1 : -1, 0), new THREE.Vector3(0, 8, 0), liftLen, 0x10b981, 12, 7));
-  uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -8, 0), weightLen, 0x334155, 12, 7));
-  uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(p.rootChordMm * 0.55, 0, 0), dragLen, 0xef4444, 10, 6));
-  uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(noseX - fuseR * 1.3, -fuseR * 0.16, 0), dragLen, 0x0284c7, 10, 6));
+  if (opts.showForces !== false) {
+    uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(0, flight.liftTotalN >= 0 ? 1 : -1, 0), new THREE.Vector3(0, 8, 0), liftLen, 0x10b981, 12, 7));
+    uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -8, 0), weightLen, 0x334155, 12, 7));
+    uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(p.rootChordMm * 0.55, 0, 0), dragLen, 0xef4444, 10, 6));
+    uavGroup.add(new THREE.ArrowHelper(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(noseX - fuseR * 1.3, -fuseR * 0.16, 0), dragLen, 0x0284c7, 10, 6));
+  }
 
   // 8. Label Terapung 3D (Floating HUD Callouts — kawal dengan toggle Label 3D)
   if (opts.showLabels3D !== false) {

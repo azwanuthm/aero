@@ -297,7 +297,7 @@ function updateAll() {
     viewer.flowGroup.rotation.y = yawRad;
   } else if (isDyn) {
     const bankRollRad = (-dyn.bankDeg * Math.PI) / 180;
-    const pitchDynRad = -((pEval.alphaDeg + dynRes.gammaDeg * 0.6) * Math.PI) / 180;
+    const pitchDynRad = -((pEval.alphaDeg + dynRes.gammaDeg) * Math.PI) / 180;
     viewer.wingGroup.rotation.set(bankRollRad, 0, pitchDynRad);
     viewer.ribsGroup.rotation.set(bankRollRad, 0, pitchDynRad);
     viewer.flowGroup.rotation.set(bankRollRad, 0, 0);
@@ -325,12 +325,13 @@ function updateAll() {
   } : uav;
   const flightForRender = isDyn ? {
     ...flight,
-    alphaEffUav: pEval.alphaDeg + dynRes.gammaDeg * 0.6
+    alphaEffUav: pEval.alphaDeg + dynRes.gammaDeg
   } : flight;
 
   rebuildUAV3D(pEval, res, uavForRender, flightForRender, viewer, isAircraft, {
     transparentFuse: $('chkTransparent') ? $('chkTransparent').checked : true,
-    showLabels3D: isUAV && showLabels3D
+    showLabels3D: isUAV && showLabels3D,
+    showForces: isUAV
   });
 
   rebuildDynamics3D(pEval, dynRes, viewer, isDyn, showLabels3D);

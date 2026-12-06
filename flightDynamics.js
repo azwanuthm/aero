@@ -91,7 +91,8 @@ export function computeFlightDynamics(p, m, uav, dyn) {
   const cosPhi = Math.max(0.25, Math.cos(absBankRad));
   const sinPhi = Math.sin(absBankRad);
 
-  const throttlePct = Math.max(0, Math.min(100, Number(dyn.throttlePct) || 55));
+  const rawThr = Number(dyn.throttlePct);
+  const throttlePct = Math.max(0, Math.min(100, Number.isFinite(rawThr) ? rawThr : 55));
   const holdAlt = Boolean(dyn.holdAlt);
 
   // Ciri aerodinamik daripada sayap Tab 1
@@ -243,18 +244,18 @@ export function rebuildDynamics3D(p, d, viewer, visible, showLabels3D = true) {
     dynGroup.add(new THREE.Line(dashGeo, new THREE.LineBasicMaterial({ color: '#94a3b8', transparent: true, opacity: 0.45 })));
   }
 
-  // 4. Jejak Laluan Penerbangan 3D (Scaled Flight Path Ribbon) — menunjukkan belokan & pendakian/junaman
+  // 4. Jejak Laluan Penerbangan Jangkaan (Garis Putus-Putus 3D + Anak Panah Arah)
   const pathPts = [];
   const nSeg = 36;
-  const arcLenTotal = 260;
+  const arcLenTotal = 250;
   // Skala jejari visual supaya perubahan bank 15° -> 60° nampak sangat ketara pada skrin
   const visCurv = Math.abs(d.bankDeg) >= 2 ? (Math.tan(Math.abs(d.bankRad)) / 185) : 0;
   const turnSign = d.bankDeg >= 0 ? -1 : 1; // Bank Kanan (+deg) -> melengkung ke -Z
 
-  for (let i = -14; i <= nSeg; i++) {
+  for (let i = -10; i <= nSeg; i++) {
     const s = (i / nSeg) * arcLenTotal;
-    // Di sekitar pesawat (x = 0, hidung menunjuk ke -X)
-    const y = -s * Math.sin(d.gammaRad) * 0.85;
+    // s > 0 ialah di hadapan hidung (-X): bila mendaki (gamma > 0), y mesti NAIK (+Y)!
+    const y = s * Math.sin(d.gammaRad) * 0.90;
     let x, z;
     if (visCurv > 1e-5) {
       const Rvis = 1 / visCurv;
@@ -265,14 +266,31 @@ export function rebuildDynamics3D(p, d, viewer, visible, showLabels3D = true) {
       x = -s;
       z = 0;
     }
-    pathPts.push(new THREE.Vector3(x, y - 16, z));
+    pathPts.push(new THREE.Vector3(x, y, z));
   }
 
   const pathCurve = new THREE.CatmullRomCurve3(pathPts);
-  const tubeGeo = new THREE.TubeGeometry(pathCurve, 48, 2.2, 8, false);
-  const pathColor = d.isAccelStall ? '#f43f5e' : (d.isTurning ? '#f59e0b' : '#38bdf8');
-  const tubeMat = new THREE.MeshBasicMaterial({ color: pathColor, transparent: true, opacity: 0.55 });
-  dynGroup.add(new THREE.Mesh(tubeGeo, tubeMat));
+  const pathColor = d.isAccelStall ? '#f43f5e' : (d.isTurning ? '#f59e0b' : '#0284c7');
+  const dashMat = new THREE.MeshBasicMaterial({ color: pathColor, transparent: true, opacity: 0.78 });
+
+  // Lukis 14 segmen putus-putus 3D di sepanjang lengkung jangkaan laluan
+  const nDashes = 14;
+  for (let k = 0; k < nDashes; k++) {
+    const t0 = k / nDashes;
+    const t1 = Math.min(0.98, t0 + (0.58 / nDashes));
+    const subPts = [
+      pathCurve.getPointAt(t0),
+      pathCurve.getPointAt((t0 + t1) * 0.5),
+      pathCurve.getPointAt(t1)
+    ];
+    const subCurve = new THREE.CatmullRomCurve3(subPts);
+    dynGroup.add(new THREE.Mesh(new THREE.TubeGeometry(subCurve, 4, 1.8, 6, false), dashMat));
+  }
+
+  // Anak panah kecil di hujung hadapan laluan jangkaan supaya arah gerak sangat jelas
+  const tipPt = pathCurve.getPointAt(0.98);
+  const tipTan = pathCurve.getTangentAt(0.98).normalize();
+  dynGroup.add(new THREE.ArrowHelper(tipTan, tipPt.clone().addScaledVector(tipTan, -12), 18, new THREE.Color(pathColor).getHex(), 11, 6.5));
 
   // 5. Label Terapung 3D Dinamik (kawal dengan toggle Label 3D)
   if (showLabels3D) {
